@@ -582,7 +582,15 @@
              fixed: false, source: 'estimate' };
   }
 
+  /** قفل الصفوف بيتحدد من الجلسة الحالية نفسها — مش من قيمة قديمة في الذاكرة */
+  function isLockedGrade() {
+    var a = (window.LOCORG_AUTH && window.LOCORG_AUTH.get && window.LOCORG_AUTH.get()) ||
+            state.auth || {};
+    return !!(a && Number(a.grade) > 0);
+  }
+
   function buildRecords() {
+    state.lockGrade = isLockedGrade();       /* المسؤول (0) لازم يشوف شريط الصفوف دايمًا */
     var base = computePositions(window.PEOPLE);
     state.records = window.PEOPLE.map(function (p) {
       var saved = STORE.get(p.id) || {};
@@ -1250,6 +1258,7 @@
   function buildGradeChips() {
     var bar = $('grades');
     if (!bar) return;
+    state.lockGrade = isLockedGrade();
     if (state.lockGrade) {          /* حساب صف واحد: نفس التصميم القديم بدون شريط الصفوف */
       bar.innerHTML = '';
       bar.style.display = 'none';
@@ -1272,6 +1281,10 @@
     });
     if (counts[0]) {
       html += '<button class="chip sm" data-grade="0">بدون صف <span class="n">' + digit(counts[0]) + '</span></button>';
+    }
+    if (grades.length === 1) {
+      html += '<span class="hint" style="margin-inline-start:6px">' +
+        'الصفوف التانية لسه مش مرفوعة — ⚙️ ← 📄 رفع ملف صف</span>';
     }
     bar.innerHTML = html;
     syncGradeChips();
@@ -2468,9 +2481,20 @@
               'Deploy ← Manage deployments ← Edit ← New version.';
             else if (want && srv !== want) warn = '<br>⚠️ النشر قديم: السيرفر ' + esc(srv) +
               ' · المطلوب ' + esc(want) + ' — الصق Code.gs ثم New version.';
+            var a = (window.LOCORG_AUTH && window.LOCORG_AUTH.get && window.LOCORG_AUTH.get()) ||
+                    state.auth || {};
+            var admin = Number(a.grade) === 0;
+            var gradesInApp = {};
+            (window.PEOPLE || []).forEach(function (r) { gradesInApp[r.grade || 0] = 1; });
+            var gTxt = Object.keys(gradesInApp).map(Number).sort(function (x, y) { return x - y; })
+              .map(function (g) { return g ? ('ص' + digit(g)) : 'بدون صف'; }).join(' · ') || '—';
             $('cloudMsg').innerHTML = '✅ تمام — ' + esc(res.who || '') + ' · ' +
               digit(res.counts.places) + ' موقع · ' + digit(res.counts.visits) + ' زيارة · ' +
-              digit(res.counts.people) + ' طالب' + verTxt + warn;
+              digit(res.counts.people) + ' طالب' + verTxt + warn +
+              '<br>👤 الحساب: <b>' + esc(a.email || '—') + '</b> · صف الحساب: <b>' +
+              (admin ? 'مسؤول (0)' : esc(gradeLabel(a.grade))) + '</b>' +
+              ' · شريط الصفوف: <b>' + (state.lockGrade ? 'مخفي (حساب صف)' : 'ظاهر') + '</b>' +
+              ' · الصفوف عندك: <b>' + esc(gTxt) + '</b>';
           } else {
             $('cloudMsg').innerHTML = '⚠️ ' + esc((res && res.error) || 'فشل');
           }
@@ -4974,6 +4998,39 @@
     renderList();
     bind();
     startEngine();
+
+    /* ?dump=1 — لوحة تشخيص للقراءة فقط: بتورّي اسم أول سجلات زي ما الواجهة شايفاه */
+    if (location.search.indexOf('dump=1') >= 0) {
+      var dbox = document.createElement('pre');
+      dbox.id = 'dumpBox';
+      dbox.style.cssText = 'position:fixed;left:8px;bottom:8px;max-width:560px;max-height:62vh;' +
+        'overflow:auto;background:#0e1a33ee;color:#d8e6ff;font-size:12px;padding:10px 12px;' +
+        'border-radius:10px;z-index:99999;direction:ltr;text-align:left;white-space:pre-wrap';
+      document.body.appendChild(dbox);
+      setInterval(function () {
+        var a = (window.LOCORG_AUTH && window.LOCORG_AUTH.get && window.LOCORG_AUTH.get()) ||
+                state.auth || {};
+        var recs = state.records || [];
+        var empties = recs.filter(function (r) { return !String(r.name || '').trim(); }).length;
+        var out = ['session : ' + (a.email || '-') + '  grade=' + a.grade,
+                   'lock    : ' + state.lockGrade + '  records=' + recs.length +
+                     '  shown=' + (state.shown || []).length + '  emptyNames=' + empties,
+                   'source  : ' + (window.PEOPLE_SRC && window.PEOPLE_SRC.fromSheet ? 'sheet' : 'data.js') +
+                     '  peopleRaw=' + ((window.PEOPLE || []).length), ''];
+        recs.slice(0, 5).forEach(function (r) {
+          out.push('#' + r.id + ' no=' + r.no + ' grade=' + r.grade +
+                   ' name=' + JSON.stringify(String(r.name || '')) +
+                   ' phone=' + JSON.stringify(String(r.phone || '')));
+        });
+        out.push('');
+        (window.PEOPLE || []).slice(0, 2).forEach(function (p) {
+          out.push('RAW keys=' + Object.keys(p).join('|') + '  name=' + JSON.stringify(p.name) +
+                   '  n=' + JSON.stringify(p.Name));
+        });
+        dbox.textContent = out.join(String.fromCharCode(10));
+      }, 1500);
+    }
+
     if (window.__syncReqBadge) window.__syncReqBadge();   /* تنبيه المسؤول: طلبات صلاحية */
     if (window.__watchRequests) window.__watchRequests();
 
@@ -5029,6 +5086,7 @@
       FAMILY: FAMILY, phonesOfRecord: phonesOfRecord, buildGradeChips: buildGradeChips,
       phoneDupMap: phoneDupMap, isSharedPhone: isSharedPhone, refreshPhoneDup: refreshPhoneDup,
       phoneDigits: phoneDigits, cardHTML: cardHTML, renderList: renderList,
+      isLockedGrade: isLockedGrade, gradeLabel: gradeLabel,
       gradeJsonFor: gradeJsonFor, importGradeJson: importGradeJson,
       pickLocation: pickLocation,
       RECT: RECT, selectInBounds: selectInBounds, toggleRectMode: toggleRectMode,
