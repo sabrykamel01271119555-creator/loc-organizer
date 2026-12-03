@@ -1,0 +1,719 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=5" />
+<meta name="robots" content="noindex,nofollow" />
+<title>كشف الافتقاد – المطرية | خريطة العناوين</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<style>
+  :root{
+    --bg:#f4f6fa; --panel:#ffffff; --ink:#12203a; --muted:#5f6b80; --line:#e2e7f0;
+    --brand:#1f3864; --brand2:#2c5aa0; --accent:#d9480f; --ok:#12805c; --warn:#a05200;
+    --shadow:0 6px 20px rgba(18,32,58,.10);
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%; overflow-x:hidden}
+  body{
+    margin:0; background:var(--bg); color:var(--ink);
+    font-family:"Segoe UI","Noto Naskh Arabic",Tahoma,Arial,sans-serif;
+    -webkit-font-smoothing:antialiased;
+  }
+  #app{display:flex; flex-direction:column; height:100vh; min-height:520px; overflow:hidden}
+
+  /* ---------- header ---------- */
+  header.top{
+    display:flex; align-items:center; gap:14px; flex-wrap:wrap; flex:none;
+    padding:10px 16px; background:linear-gradient(180deg,#24406f,#1b3157);
+    color:#fff; box-shadow:var(--shadow); z-index:1200; position:relative;
+  }
+  .brand{display:flex; align-items:center; gap:10px; min-width:0}
+  .brand .logo{
+    width:38px;height:38px;border-radius:11px;background:#fff;color:var(--brand);
+    display:grid;place-items:center;font-size:20px;font-weight:700;flex:none;
+  }
+  .brand h1{margin:0;font-size:17px;font-weight:700;line-height:1.25;white-space:nowrap}
+  .brand small{display:block;font-size:11.5px;opacity:.8;font-weight:400}
+  .spacer{flex:1 1 auto}
+  .search{
+    position:relative; flex:0 1 300px; min-width:170px;
+  }
+  .search input{
+    width:100%; padding:9px 34px 9px 12px; border-radius:10px; border:1px solid #ffffff33;
+    background:#ffffff1a; color:#fff; font-size:13.5px; font-family:inherit; outline:none;
+  }
+  .search input::placeholder{color:#ffffff99}
+  .search input:focus{background:#fff; color:var(--ink); border-color:#fff}
+  .search input:focus::placeholder{color:#93a0b5}
+  .search .ico{position:absolute; inset-inline-start:10px; top:50%; transform:translateY(-50%); opacity:.8; pointer-events:none}
+  .btn{
+    border:1px solid #ffffff33; background:#ffffff1a; color:#fff; padding:8px 12px; border-radius:10px;
+    font-size:13px; font-family:inherit; cursor:pointer; display:inline-flex; align-items:center; gap:6px;
+    white-space:nowrap; transition:.15s;
+  }
+  .btn:hover{background:#ffffff2e}
+  .btn.primary{background:#fff; color:var(--brand); border-color:#fff; font-weight:600}
+  .btn.primary:hover{background:#eaf0fb}
+
+  /* ---------- zone chips ---------- */
+  .panels{flex:none; background:#fff; border-bottom:1px solid var(--line); z-index:1100; position:relative}
+  .panels:empty{display:none}
+  .panel{display:none}
+  .panel.on{display:block}
+  .panel .zones{max-height:96px}
+  .panelfoot{display:flex; gap:8px; padding:0 16px 8px; flex-wrap:wrap}
+  .btn.filt{padding-inline-end:8px}
+  .btn.filt .n{background:#ffffff2e; border-radius:6px; padding:0 5px; font-size:11px; margin-inline-start:2px}
+  .btn.filt.on{background:#fff; color:#1f3864; font-weight:700}
+  .btn.filt.on .n{background:#1f386422; color:#1f3864}
+  .zones{
+    display:flex; gap:8px; padding:8px 16px; flex-wrap:wrap; flex:none;
+    background:#fff; border-bottom:1px solid var(--line); z-index:1100; position:relative;
+    max-width:100%; max-height:104px; overflow-y:auto;
+  }
+  @media (max-width:880px){
+    .zones{flex-wrap:nowrap; overflow-x:auto; overflow-y:hidden; max-height:none; scrollbar-width:thin}
+  }
+  .chip{
+    flex:0 0 auto;
+    border:1px solid var(--line); background:#f7f9fc; color:var(--ink);
+    border-radius:999px; padding:6px 12px; font-size:12.5px; cursor:pointer; white-space:nowrap;
+    display:inline-flex; align-items:center; gap:6px; font-family:inherit; transition:.15s;
+  }
+  .chip .dot{width:9px;height:9px;border-radius:50%;flex:none}
+  .chip .n{font-size:11px;color:var(--muted);background:#eef2f8;border-radius:999px;padding:1px 6px}
+  .chip:hover{background:#eef3fb}
+  .chip.on{background:var(--brand); border-color:var(--brand); color:#fff}
+  .chip.on .n{background:#ffffff2e; color:#fff}
+
+  /* ---------- main ---------- */
+  main{flex:1 1 auto; display:flex; min-height:0; position:relative}
+  aside#side{
+    width:360px; flex:none; background:var(--panel); border-inline-end:1px solid var(--line);
+    display:flex; flex-direction:column; min-height:0;
+  }
+  .side-head{
+    padding:10px 14px; border-bottom:1px solid var(--line); display:flex; align-items:center;
+    gap:8px; font-size:12.5px; color:var(--muted); flex:none;
+  }
+  .side-head b{color:var(--ink); font-size:13.5px}
+  .side-head .mini{margin-inline-start:auto; font-size:11.5px}
+  #list{overflow:auto; padding:8px; flex:1 1 auto}
+  .card{
+    border:1px solid var(--line); border-radius:12px; padding:9px 11px; margin-bottom:8px;
+    background:#fff; cursor:pointer; transition:.14s; position:relative;
+  }
+  .card:hover{border-color:#c3d1e8; box-shadow:0 3px 10px rgba(18,32,58,.07)}
+  .card.active{border-color:var(--brand2); box-shadow:0 0 0 2px #2c5aa033}
+  .card .row1{display:flex; align-items:center; gap:8px}
+  .pin-no{
+    width:24px;height:24px;border-radius:50%; display:grid;place-items:center; flex:none;
+    font-size:11.5px; font-weight:700; color:#fff; box-shadow:0 1px 3px rgba(0,0,0,.25);
+  }
+  .card .nm{font-size:13.5px; font-weight:600; line-height:1.35; flex:1 1 auto; min-width:0;
+    overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+  .card .flag{font-size:10.5px; border-radius:6px; padding:2px 5px; background:#e7f6ef; color:var(--ok); flex:none}
+  .card .adr{font-size:12px; color:var(--muted); margin:5px 2px 0; line-height:1.45;
+    display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden}
+  .card .meta{display:flex; align-items:center; gap:10px; margin-top:6px; font-size:11.5px; color:var(--muted); flex-wrap:wrap}
+  .card .meta .zn{display:inline-flex; align-items:center; gap:5px}
+  .card a.tel{color:var(--brand2); text-decoration:none; direction:ltr; unicode-bidi:embed; font-weight:600}
+  .card .acts{display:flex; gap:6px; margin-top:7px}
+  .sbtn{
+    font-family:inherit; font-size:11.5px; padding:4px 8px; border-radius:8px; cursor:pointer;
+    border:1px solid var(--line); background:#f7f9fc; color:var(--ink);
+  }
+  .sbtn:hover{background:#eaf0fb}
+  .sbtn.set{border-color:#f0c08a; background:#fff6ec; color:var(--warn)}
+  .sbtn.go{border-color:#bcd2f2; background:#eff5fd; color:var(--brand2)}
+  .sbtn.ok{border-color:#12805c; background:#12805c; color:#fff}
+  .sbtn.ok:hover{background:#0f7051}
+  .sbtn:disabled{opacity:.45; cursor:default}
+  .empty{padding:24px 14px; text-align:center; color:var(--muted); font-size:13px}
+
+  /* ---------- map ---------- */
+  #mapwrap{flex:1 1 auto; position:relative; min-width:0}
+  #map{position:absolute; inset:0; background:#dfe6ef}
+  .map-note{
+    position:absolute; inset-block-end:12px; inset-inline-start:12px; z-index:600;
+    background:#ffffffF2; border:1px solid var(--line); border-radius:10px; padding:7px 11px;
+    font-size:11.5px; color:var(--muted); box-shadow:var(--shadow); max-width:min(70vw,430px);
+  }
+  .banner{
+    position:absolute; top:10px; left:50%; right:auto; transform:translateX(-50%);
+    z-index:650; background:#fff4e6; border:1px solid #f0c08a; color:#8a4b00; border-radius:10px;
+    padding:7px 12px; font-size:12px; box-shadow:var(--shadow); display:none; max-width:88%;
+    white-space:normal; word-break:break-word; line-height:1.6; text-align:start;
+  }
+  .banner.show{display:block}
+  .banner b{font-weight:700}
+  .placeMode{
+    position:absolute; top:10px; left:50%; right:auto; transform:translateX(-50%);
+    z-index:660; background:var(--brand); color:#fff; border-radius:10px; padding:8px 14px;
+    font-size:12.5px; box-shadow:var(--shadow); display:none; align-items:center; gap:10px;
+  }
+  .placeMode.show{display:flex}
+  .placeMode button{background:#ffffff2e;border:0;color:#fff;border-radius:7px;padding:4px 9px;font-family:inherit;font-size:12px;cursor:pointer}
+
+  /* ---------- footer ---------- */
+  footer{
+    flex:none; padding:6px 16px; background:#fff; border-top:1px solid var(--line);
+    font-size:11.5px; color:var(--muted); display:flex; gap:14px; align-items:center; flex-wrap:wrap;
+  }
+  footer .k{color:var(--ink); font-weight:700}
+
+  /* ---------- modal ---------- */
+  .modal{position:fixed; inset:0; background:#0d1a2fb3; display:none; place-items:center; z-index:3000; padding:16px}
+  .modal.show{display:grid}
+  .sheet{
+    background:#fff; border-radius:16px; width:min(560px,100%); max-height:86vh; overflow:auto;
+    box-shadow:0 20px 60px rgba(0,0,0,.3);
+  }
+  .sheet h2{margin:0; padding:14px 18px; font-size:15.5px; border-bottom:1px solid var(--line)}
+  .sheet .body{padding:14px 18px}
+  .field{margin-bottom:12px}
+  .field label{display:block; font-size:12.5px; color:var(--muted); margin-bottom:5px}
+  .field input[type=text]{
+    width:100%; padding:9px 11px; border:1px solid var(--line); border-radius:9px; font-family:inherit;
+    font-size:13px; direction:ltr; text-align:left;
+  }
+  .field select{
+    width:100%; padding:9px 11px; border:1px solid var(--line); border-radius:9px; font-family:inherit;
+    font-size:13px; background:#fff; color:var(--ink);
+  }
+  .field .hint{font-size:11.5px; color:var(--muted); margin-top:5px; line-height:1.5}
+  .sheet .foot{display:flex; gap:8px; justify-content:flex-start; padding:12px 18px; border-top:1px solid var(--line); flex-wrap:wrap}
+  .sheet .foot .btn{background:var(--brand); border-color:var(--brand); color:#fff}
+  .sheet .foot .btn.ghost{background:#f5f7fb; color:var(--ink); border-color:var(--line)}
+  .stat{display:flex; gap:10px; flex-wrap:wrap; margin-bottom:10px}
+  .stat div{background:#f5f7fb; border:1px solid var(--line); border-radius:10px; padding:7px 11px; font-size:12px}
+  .stat b{display:block; font-size:15px; color:var(--brand)}
+
+  /* ---------- review / approval ---------- */
+  .statusbar{
+    display:flex; gap:8px; padding:7px 16px; background:#fbfcfe; border-bottom:1px solid var(--line);
+    overflow-x:auto; flex:none; align-items:center;
+  }
+  .statusbar .lbl{font-size:11.5px; color:var(--muted); flex:none}
+  .chip.sm{padding:4px 10px; font-size:11.5px; border-radius:8px}
+  .chip.ok.on{background:var(--ok); border-color:var(--ok)}
+  .chip.pend.on{background:var(--warn); border-color:var(--warn)}
+  .card.reviewed{border-color:#b7e4cf; background:#fbfefc}
+  .card .badges{display:flex; gap:5px; flex:none; align-items:center}
+  .card .flag.rev{background:#e7f6ef; color:var(--ok)}
+  .card .flag.pend{background:#fff4e6; color:var(--warn)}
+  .card .flag.xls{background:#e8f1fb; color:#1f5c9e}
+  .card .flag.shared{background:#f3ecff; color:#5b3f9e}
+  .card .rnote{font-size:11.5px; color:var(--muted); margin-top:5px; padding:4px 7px;
+    background:#f7f9fc; border-radius:7px; line-height:1.45}
+
+  #reviewBar{
+    display:none; flex:none; padding:9px 12px; border-bottom:1px solid var(--line); background:#f4f8ff;
+  }
+  #reviewBar.show{display:block}
+  #reviewBar .r1{display:flex; align-items:center; gap:8px; font-size:12px; color:var(--muted); margin-bottom:7px}
+  #reviewBar .r1 b{color:var(--ink); font-size:12.5px}
+  #reviewBar .r1 .pos{margin-inline-start:auto; font-variant-numeric:tabular-nums}
+  #reviewBar .bar{height:7px; border-radius:99px; background:#e2e7f0; overflow:hidden; margin-bottom:8px}
+  #reviewBar .bar i{display:block; height:100%; background:linear-gradient(90deg,#12805c,#2fbf8b); width:0; transition:width .25s}
+  #reviewBar .r2{display:flex; gap:6px; flex-wrap:wrap}
+  #reviewBar .r2 button{font-family:inherit; font-size:12px; padding:6px 10px; border-radius:8px;
+    border:1px solid var(--line); background:#fff; color:var(--ink); cursor:pointer; display:inline-flex; gap:5px; align-items:center}
+  #reviewBar .r2 button:hover{background:#eef3fb}
+  #reviewBar .r2 button:disabled{opacity:.45; cursor:default; background:#fff}
+  #reviewBar .r2 button.ok{background:var(--ok); border-color:var(--ok); color:#fff; font-weight:600}
+  #reviewBar .r2 button.warn{background:#fff; border-color:#f0c08a; color:var(--warn)}
+  #reviewBar .revby{font-size:11px; color:var(--muted); margin-top:7px}
+
+  /* ---------- tour ---------- */
+  #tourPanel{display:none; flex:1 1 auto; min-height:0; flex-direction:column}
+  #tourPanel.show{display:flex}
+  .tour-head{padding:10px 12px; border-bottom:1px solid var(--line); flex:none; background:#f7faf8}
+  .tour-head .t1{display:flex; align-items:center; gap:8px; font-size:13px; font-weight:700; color:var(--ink)}
+  .tour-head .t1 .x{margin-inline-start:auto; font-size:11.5px; font-weight:400; color:var(--muted);
+    border:1px solid var(--line); background:#fff; border-radius:7px; padding:3px 8px; cursor:pointer; font-family:inherit}
+  .tour-head .t2{display:flex; gap:10px; flex-wrap:wrap; margin-top:6px; font-size:11.5px; color:var(--muted)}
+  .tour-head .t2 b{color:var(--brand)}
+  .tour-head .t3{display:flex; gap:6px; margin-top:8px; flex-wrap:wrap}
+  .tour-head .t3 button{font-family:inherit; font-size:12px; padding:6px 10px; border-radius:8px; cursor:pointer;
+    border:1px solid #bcd2f2; background:#eff5fd; color:var(--brand2)}
+  .tour-head .t3 button.on{background:var(--brand2); border-color:var(--brand2); color:#fff}
+  #tourSteps{overflow:auto; flex:1 1 auto; padding:8px}
+  .tstep{border:1px solid var(--line); border-radius:11px; padding:8px 10px; margin-bottom:7px; background:#fff; cursor:pointer}
+  .tstep.next{border-color:var(--brand2); box-shadow:0 0 0 2px #2c5aa033}
+  .tstep.done{opacity:.62; background:#fbfdfc}
+  .tstep .h{display:flex; align-items:center; gap:8px}
+  .tstep .n{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;flex:none;
+    background:var(--brand2); color:#fff; font-size:11.5px; font-weight:700}
+  .tstep.next .n{background:var(--ok)}
+  .tstep .nm{font-size:12.8px; font-weight:600; flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+  .tstep .d{font-size:11.5px; color:var(--muted); margin-top:3px; display:flex; gap:9px; flex-wrap:wrap}
+  .tstep .a{font-size:11.5px; color:var(--muted); margin-top:3px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+  .tstep .acts{display:flex; gap:6px; margin-top:6px}
+  .tourHud{
+    display:none; position:absolute; inset-block-start:10px; inset-inline-end:12px; z-index:620; gap:6px;
+    background:#ffffffF2; border:1px solid var(--line); border-radius:12px; padding:8px; box-shadow:var(--shadow);
+    flex-wrap:wrap; max-width:min(86vw,320px);
+  }
+  .tourHud.show{display:flex}
+  .tourHud button{font-family:inherit; font-size:11.5px; padding:6px 9px; border-radius:8px; cursor:pointer;
+    border:1px solid var(--line); background:#fff; color:var(--ink); display:inline-flex; gap:5px; align-items:center}
+  .tourHud button.go{background:var(--brand); border-color:var(--brand); color:#fff; font-weight:600}
+  .tourHud button.on{background:var(--ok); border-color:var(--ok); color:#fff}
+  .tourHud .st{width:100%; font-size:11px; color:var(--muted)}
+  .route-badge{background:#12805c !important; border-color:#0b6b4d !important}
+
+  /* ---------- شاشة خطأ لو data.js ناقص ---------- */
+  #fatal{position:fixed; inset:0; z-index:6000; display:grid; place-items:center; padding:18px;
+    background:linear-gradient(160deg,#22406f,#12203a)}
+  #fatal .fatal-card{width:min(460px,100%); background:#fff; border-radius:16px; padding:22px;
+    box-shadow:0 24px 70px rgba(0,0,0,.45); color:#12203a; font-size:13.5px; line-height:1.8}
+  #fatal h2{margin:0 0 10px; font-size:17px}
+  #fatal button{margin-top:14px; padding:10px 16px; border:0; border-radius:10px;
+    background:#1f3864; color:#fff; font-family:inherit; font-size:14px; cursor:pointer}
+
+  /* ---------- بوابة الدخول (حزمة صف واحد) ---------- */
+  #gate{
+    position:fixed; inset:0; z-index:5000; display:grid; place-items:center; padding:18px;
+    background:linear-gradient(160deg,#22406f,#12203a);
+  }
+  #gate .gate-card{
+    width:min(420px,100%); background:#fff; border-radius:18px; padding:24px 22px 18px;
+    box-shadow:0 24px 70px rgba(0,0,0,.45); color:#12203a;
+  }
+  #gate .gate-logo{
+    width:50px;height:50px;border-radius:14px;background:#1f3864;color:#fff;display:grid;place-items:center;
+    font-size:25px;font-weight:700;margin:0 auto 10px;
+  }
+  #gate h1{margin:0 0 4px;font-size:17px;text-align:center}
+  #gate .gate-sub{margin:0 0 14px;font-size:12.5px;color:#5f6b80;text-align:center;line-height:1.6}
+  #gate label{display:block;font-size:12.5px;color:#5f6b80;margin:10px 0 5px}
+  #gate input{
+    width:100%;padding:10px 12px;border:1px solid #e2e7f0;border-radius:10px;font-family:inherit;
+    font-size:14px;background:#fbfcfe;
+  }
+  #gate input#gatePass{direction:ltr;text-align:left;letter-spacing:3px}
+  #gate input:focus{outline:none;border-color:#2c5aa0;background:#fff;box-shadow:0 0 0 3px #2c5aa026}
+  #gate button{
+    width:100%;margin-top:14px;padding:11px;border:0;border-radius:11px;background:#1f3864;color:#fff;
+    font-family:inherit;font-size:14px;font-weight:600;cursor:pointer;
+  }
+  #gate button:hover{background:#26467c}
+  #gate .gate-err{
+    display:none; margin-top:10px; background:#fff1f1; border:1px solid #f3b8b8; color:#a51e1e;
+    border-radius:9px; padding:7px 10px; font-size:12px;
+  }
+  #gate .gate-err.show{display:block}
+  #gate .gate-hint{
+    margin-top:12px; border-top:1px solid #e2e7f0; padding-top:10px; font-size:11.5px;
+    color:#5f6b80; text-align:center;
+  }
+
+  /* ---------- شريط التحديد + المناطق المسمّاة ---------- */
+  #selbar{
+    display:none; position:absolute; inset-block-end:14px; left:50%; transform:translateX(-50%);
+    z-index:660; background:#1f3864; color:#fff; border-radius:12px; padding:8px 12px;
+    box-shadow:0 10px 30px rgba(0,0,0,.35); align-items:center; gap:8px; max-width:min(94vw,720px);
+    flex-wrap:wrap;
+  }
+  #selbar.show{display:flex}
+  #selbar .n{font-size:13px; font-weight:700}
+  #selbar button{
+    font-family:inherit; font-size:12px; padding:6px 10px; border-radius:8px; cursor:pointer;
+    border:1px solid #ffffff33; background:#ffffff1f; color:#fff;
+  }
+  #selbar button.primary{background:#fff; color:#1f3864; border-color:#fff; font-weight:700}
+  #selbar button.on{background:#ffd9a0; border-color:#ffd9a0; color:#5a3708; font-weight:700}
+  #map.rectsel, #gmap.rectsel{cursor:crosshair}
+  #rectBar{
+    display:none; position:absolute; inset-block-start:10px; inset-inline-end:10px; z-index:665;
+    background:#1f3864f2; color:#fff; border-radius:10px; padding:7px 10px; max-width:min(92%,460px);
+    box-shadow:0 8px 22px rgba(0,0,0,.3); align-items:center; gap:8px; flex-wrap:wrap; font-size:12px;
+  }
+  #rectBar.show{display:flex}
+  #rectBar .n{font-weight:700; font-size:12.5px}
+  #rectBar .tip{opacity:.82; font-size:11.5px}
+  #rectBar button{
+    font-family:inherit; font-size:12px; padding:5px 9px; border-radius:8px; cursor:pointer;
+    border:1px solid #ffffff33; background:#ffffff1f; color:#fff;
+  }
+  #rectBar button.primary{background:#fff; color:#1f3864; border-color:#fff; font-weight:700}
+  #rectBar button:hover{background:#ffffff33}
+  #selbar button:hover{background:#ffffff33}
+  .card .selchk{width:20px;height:20px;flex:none;margin-inline-end:2px;accent-color:#1f3864;cursor:pointer}
+  .card.picked{border-color:#1f3864; box-shadow:0 0 0 2px #1f386444; background:#f4f7fd}
+  .chip.custom{border-color:#b9c8e6; background:#eef3fb}
+  .chip.custom.on{background:#1f3864; border-color:#1f3864; color:#fff}
+  .chip.custom .ico{font-size:11px}
+  .visitbar .chip.visit.on{background:#7a4bd0; border-color:#7a4bd0; color:#fff}
+  .card .flag.visit{background:#eef2fe; color:#3a3f8f}
+  .card .flag.visit.old{background:#fdeaea; color:#a1231b}
+  .card .flag.novisit{background:#f1f1f4; color:#6b7280}
+  .sbtn.vis{background:#eef2fe; color:#2c2f7a; border-color:#cdd6f5}
+  .vhead{display:flex; flex-direction:column; gap:3px; margin-bottom:10px}
+  .vhead b{font-size:14.5px}
+  .vhead .vsub{font-size:12px; color:#5f6b80}
+  /* ---------- لوحة الإحصائيات ---------- */
+  .dhint{font-size:12px; color:#5f6b80; margin-bottom:10px; line-height:1.7}
+  .dkpis{display:grid; grid-template-columns:repeat(auto-fit,minmax(140px,1fr)); gap:8px; margin-bottom:6px}
+  .dkpi{background:#f7f9fd; border:1px solid #dbe3f2; border-radius:11px; padding:9px 11px; display:flex;
+    flex-direction:column; gap:2px}
+  .dkpi b{font-size:11.5px; color:#5f6b80; font-weight:600}
+  .dkpi span{font-size:19px; font-weight:800; color:#1f3864; line-height:1.2}
+  .dkpi i{font-size:11px; color:#8494ad; font-style:normal}
+  .dkpi.warn{background:#fff8ec; border-color:#f0d9ae}
+  .dkpi.warn span{color:#a0560a}
+  .dchart{display:flex; flex-direction:column; gap:5px; margin:6px 0 12px}
+  .dbar{display:flex; align-items:center; gap:8px; font-size:12px}
+  .dbar .dl{flex:0 0 122px; color:#33456b}
+  .dbar .dt{flex:1 1 auto; height:16px; background:#eef2f8; border-radius:8px; overflow:hidden}
+  .dbar .df{display:block; height:100%; border-radius:8px; transition:width .3s}
+  .dbar .dv{flex:0 0 46px; text-align:left; font-weight:700; color:#1f3864; direction:ltr}
+  .dsub{font-size:11px; color:#7a879c; margin:-3px 0 4px 130px}
+  .dmcols{display:flex; align-items:flex-end; gap:4px; height:150px; margin:10px 0 6px;
+    padding-top:14px; border-bottom:1px solid #dbe3f2}
+  .dcol{flex:1 1 0; display:flex; flex-direction:column; justify-content:flex-end; align-items:center;
+    height:100%; position:relative; min-width:0}
+  .dcol .dbarv{width:70%; max-width:26px; background:linear-gradient(180deg,#3f7fd0,#1f3864);
+    border-radius:5px 5px 0 0; min-height:2px}
+  .dcol .dval{font-size:9.5px; color:#4a5877; height:12px}
+  .dcol .dlbl{font-size:9px; color:#7a879c; white-space:nowrap; transform:rotate(-40deg);
+    transform-origin:center; margin-top:4px; height:26px}
+  .dchips{display:flex; flex-wrap:wrap; gap:6px; margin:6px 0 12px}
+  .dtag{background:#eef2fe; border:1px solid #cdd6f5; color:#2c2f7a; border-radius:999px;
+    padding:3px 10px; font-size:12px}
+  .dtag i{font-style:normal; color:#7a83bd; font-size:11px}
+  .dash-tbl td, .dash-tbl th{font-size:11.5px}
+  .dmini{display:inline-block; width:66px; height:8px; background:#eef2f8; border-radius:6px;
+    overflow:hidden; vertical-align:middle; margin-inline-end:6px}
+  .dmini span{display:block; height:100%; background:#3f7fd0}
+  .improw{display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin-top:8px}
+  .improw input, .improw select{
+    font-family:inherit; font-size:12.5px; padding:7px 9px; border:1px solid #d6dfef;
+    border-radius:9px; background:#fbfcfe; min-width:0;
+  }
+  .improw input[type=email]{flex:1 1 190px; direction:ltr; text-align:left}
+  .improw input[type=text]{flex:1 1 130px}
+  .improw input[type=password]{flex:1 1 130px; direction:ltr; text-align:left}
+  .vform{display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:8px;
+    margin-top:12px; border-top:1px dashed #d6dfef; padding-top:10px}
+  #selbar select{
+    font-family:inherit; font-size:12px; padding:6px 8px; border-radius:8px; max-width:170px;
+    border:1px solid #ffffff33; background:#ffffff1f; color:#fff;
+  }
+  #selbar select option{color:#12203a}
+  #selTarget{background:#ffffff2e; border-radius:8px; padding:3px 8px; font-size:12px}
+  .regmem{
+    display:inline-flex; align-items:center; gap:4px; font-size:12px; padding:3px 4px 3px 8px;
+    background:#fff; border:1px solid #d6dfef; border-radius:8px; max-width:100%;
+  }
+  .regmem .mb{
+    width:20px; height:20px; line-height:1; border-radius:6px; border:1px solid #d6dfef;
+    background:#f4f7fd; color:#1f3864; font-size:11px; cursor:pointer; padding:0;
+  }
+  .regmem .mb:hover{background:#e4ebf7}
+
+  /* ---------- الصفوف + الوراثة العائلية ---------- */
+  .statusbar.grades{padding:6px 16px; background:#f7f9fd}
+  .card .grd{
+    font-size:10.5px; font-weight:700; color:#0b4f7a; background:#e3f0fb;
+    border:1px solid #bcd9f2; border-radius:6px; padding:1px 5px; flex:none;
+  }
+  .card .inh{
+    font-size:11px; color:#7a4b00; background:#fff6e6; border:1px dashed #f0c08a;
+    border-radius:7px; padding:3px 7px; margin-top:6px; line-height:1.4;
+  }
+  .famtbl{width:100%; border-collapse:collapse; font-size:12px; margin-top:6px}
+  .famtbl th, .famtbl td{border-bottom:1px solid var(--line); padding:5px 6px; text-align:start; vertical-align:top}
+  .famtbl th{color:var(--muted); font-weight:600; font-size:11.5px}
+  .famtbl .st{font-size:10.5px; border-radius:5px; padding:1px 5px; white-space:nowrap}
+  .famtbl .st{display:inline-block; margin-inline-end:5px; font-weight:700}
+  .famtbl .st.s3{background:#12805c; color:#fff}
+  .famtbl .st.s2{background:#a05200; color:#fff}
+  .famtbl .st.s1{background:#33415c; color:#fff}
+  .famlist{max-height:46vh; overflow:auto; border:1px solid var(--line); border-radius:10px; margin-top:8px}
+
+  /* ---------- sort bar (ترتيب القائمة) ---------- */
+  .sortbar{
+    display:flex; gap:6px; align-items:center; flex:none; padding:6px 12px;
+    border-bottom:1px solid var(--line); background:#fbfcfe; font-size:11.5px; color:var(--muted);
+    flex-wrap:wrap;
+  }
+  .sortbar .lbl{flex:none}
+  .sortbar button{
+    font-family:inherit; font-size:11.5px; padding:4px 9px; border-radius:999px; cursor:pointer;
+    border:1px solid var(--line); background:#fff; color:var(--ink);
+  }
+  .sortbar button:hover{background:#eef3fb}
+  .sortbar button.on{background:var(--brand2); border-color:var(--brand2); color:#fff}
+
+  /* ---------- الدبوس الكبير للعنوان المختار ---------- */
+  .bigwrap{background:none;border:0}
+  .bigpin{position:relative; display:grid; place-items:center; width:64px; height:64px}
+  .bigpin .ring{
+    position:absolute; inset:0; border-radius:50%; background:#d9480f2b; border:2px solid #d9480f;
+    animation:pulse 1.9s ease-out infinite;
+  }
+  .bigpin .core{
+    position:relative; z-index:2; width:40px; height:40px; border-radius:50%;
+    background:#d9480f; border:3px solid #fff; box-shadow:0 4px 14px rgba(0,0,0,.45);
+    display:grid; place-items:center; color:#fff; font-weight:700; font-size:14px;
+    font-family:"Segoe UI",Tahoma,sans-serif;
+  }
+  .bigpin .tail{
+    position:absolute; z-index:1; top:38px; left:50%; margin-left:-5px;
+    width:0;height:0; border-left:5px solid transparent; border-right:5px solid transparent;
+    border-top:8px solid #d9480f;
+  }
+  .bigpin .cap{
+    position:absolute; z-index:3; bottom:100%; margin-bottom:3px; white-space:nowrap;
+    background:#1f3864; color:#fff; font-size:11px; font-weight:600; padding:2px 7px; border-radius:7px;
+    box-shadow:0 2px 6px rgba(0,0,0,.35); max-width:190px; overflow:hidden; text-overflow:ellipsis;
+  }
+  @keyframes pulse{
+    0%{transform:scale(.55); opacity:.95}
+    100%{transform:scale(1.4); opacity:0}
+  }
+
+  /* ---------- تعديل الرحلة: سحب + استبعاد ---------- */
+  .tour-head .t4{display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-top:7px; font-size:11.5px; color:var(--muted)}
+  .tour-head .t4 .rs{flex:1 1 100%; min-width:0; line-height:1.55; overflow-wrap:anywhere}
+  .tour-head .t4 .hint2{opacity:.75; flex:1 1 100%}
+  .tour-head .t4 .lnk{
+    color:#1a56b8; text-decoration:none; border:1px solid #bcd2f2; background:#eff5fd;
+    border-radius:999px; padding:3px 9px; font-size:11px; font-weight:600;
+  }
+  .tour-head .t4 .lnk:hover{background:#e2ecfc}
+  /* دبوس الكنيسة (بداية الرحلة) */
+  .startpin{position:relative; display:grid; place-items:center; width:46px; height:46px}
+  .startpin .core{
+    width:34px; height:34px; border-radius:50%; background:#12805c; border:3px solid #fff;
+    display:grid; place-items:center; font-size:16px; box-shadow:0 3px 10px rgba(0,0,0,.4);
+  }
+  .startpin .cap{
+    position:absolute; bottom:100%; margin-bottom:2px; white-space:nowrap;
+    background:#0b3d2e; color:#fff; font-size:10.5px; padding:2px 6px; border-radius:6px;
+  }
+  .tour-head .t4 b{color:var(--brand)}
+  .tour-head .t4 button{
+    font-family:inherit; font-size:11px; padding:3px 8px; border-radius:999px; cursor:pointer;
+    border:1px solid var(--line); background:#fff; color:var(--ink);
+  }
+  .tour-head .t4 button:hover{background:#eef3fb}
+  .tstep.drag{opacity:.45}
+  .tstep.drop{border-color:var(--brand2); box-shadow:0 0 0 3px #2c5aa02e}
+  .tstep.excluded{background:#f7f8fa; opacity:.62}
+  .tstep.excluded .nm{text-decoration:line-through}
+  .tstep .chk{
+    width:20px; height:20px; flex:none; margin-top:1px; cursor:pointer; accent-color:#12805c;
+  }
+  .tstep .handle{
+    cursor:grab; color:#93a0b5; font-size:13px; letter-spacing:-1px; user-select:none;
+    padding:1px 1px 0; flex:none;
+  }
+  .tstep .handle:active{cursor:grabbing}
+  .tstep .acts .sbtn.mini{padding:3px 6px}
+
+  /* leaflet tweaks */
+  .leaflet-container{font-family:inherit}
+  .pinwrap{background:none;border:0}
+  .pin{
+    width:26px;height:26px;border-radius:50% 50% 50% 4px; transform:rotate(45deg);
+    border:2px solid #fff; box-shadow:0 2px 6px rgba(0,0,0,.35); display:grid;place-items:center;
+  }
+  .pin span{transform:rotate(-45deg); color:#fff; font-size:11px; font-weight:700; font-family:"Segoe UI",Tahoma,sans-serif}
+  .cluster{
+    border-radius:50%; color:#fff; font-weight:700; display:grid; place-items:center;
+    border:2.5px solid #fff; box-shadow:0 3px 10px rgba(0,0,0,.35); font-size:13.5px;
+    font-family:"Segoe UI",Tahoma,sans-serif; letter-spacing:-.2px;
+  }
+  .pin.tight{width:20px;height:20px}
+  .pin.tight span{font-size:9px}
+  .leaflet-popup-content{margin:10px 12px; font-family:inherit; direction:rtl}
+  .pop{min-width:210px}
+  .pop h3{margin:0 0 4px; font-size:13.5px}
+  .pop .z{font-size:11.5px; color:var(--muted); display:flex; align-items:center; gap:5px; margin-bottom:6px}
+  .pop .z .dot{width:8px;height:8px;border-radius:50%}
+  .pop .a{font-size:12px; line-height:1.5; margin-bottom:6px}
+  .pop .p{font-size:12.5px; font-weight:600; direction:ltr; text-align:right}
+  .pop .acts{display:flex; gap:6px; margin-top:8px; flex-wrap:wrap}
+  .pop .d{font-size:11px; color:var(--muted); margin-top:5px}
+
+  /* mobile */
+  #listToggle{display:none}
+  @media (max-width:880px){
+    aside#side{
+      position:absolute; inset-block:0; inset-inline-end:0; width:min(88vw,360px); z-index:900;
+      box-shadow:-8px 0 24px rgba(18,32,58,.18); transform:translateX(105%); transition:transform .2s ease;
+    }
+    aside#side.open{transform:none}
+    #listToggle{display:inline-flex}
+    .brand small{display:none}
+    .search{flex:1 1 130px; order:3}
+    /* الهيدر على الموبايل: شريط أفقي واحد بيتسحب بدل ما يتكسّر على كذا سطر */
+    header.top{
+      flex-wrap:nowrap; overflow-x:auto; overflow-y:hidden; align-items:center;
+      padding:8px 10px; gap:6px; scrollbar-width:thin;
+    }
+    header.top .brand{flex:0 0 auto; gap:6px}
+    header.top .brand h1{font-size:12.5px; max-width:150px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+    header.top .brand .logo{width:26px;height:26px;font-size:14px}
+    header.top .spacer{display:none}
+    header.top .search{flex:0 0 150px; order:0}
+    header.top .btn{flex:0 0 auto; white-space:nowrap; padding:6px 9px; font-size:11.5px}
+    header.top .btn.filt .n{display:none}
+    footer{font-size:11px}
+    .banner{max-width:calc(100% - 20px); width:max-content}
+    .map-note{font-size:10.5px; max-width:calc(100% - 24px); inset-block-end:8px; inset-inline-start:8px; padding:6px 9px}
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <header class="top">
+    <div class="brand">
+      <div class="logo">✝</div>
+      <div>
+        <h1>كشف الافتقاد – خريطة العناوين</h1>
+        <small>منطقة المطرية والمناطق المجاورة · 87 عنوانًا</small>
+      </div>
+    </div>
+    <div class="spacer"></div>
+    <div class="search">
+      <input id="q" type="search" placeholder="ابحث باسم / عنوان / رقم موبايل…" autocomplete="off" />
+      <span class="ico">🔍</span>
+    </div>
+    <button class="btn" id="btnList">📋 القائمة</button>
+    <button class="btn" id="btnTour">🚶 الرحلة</button>
+    <button class="btn" id="btnReview">✅ المراجعة</button>
+    <button class="btn" id="btnFit">🗺️ إظهار الكل</button>
+    <button class="btn" id="btnCluster" title="عند الإيقاف: يظهر كل طالب بدبوسه على الخريطة">📌 تجميع: غير مفعّل</button>
+    <button class="btn" id="btnSelect">☑️ تحديد</button>
+    <button class="btn filt" id="btnZonesPanel">🗂️ المناطق <span class="n" id="cntZones">٠</span> ▾</button>
+    <button class="btn filt" id="btnVisitPanel">🗓️ الزيارات <span class="n" id="cntVisit">٠</span> ▾</button>
+    <button class="btn filt" id="btnStatusPanel">✅ المراجعة <span class="n" id="cntStatus">٠</span> ▾</button>
+    <button class="btn" id="btnDash" title="إحصائيات الزيارات">📊 إحصائيات</button>
+    <button class="btn" id="btnFamily">🔗 العائلات</button>
+    <button class="btn" id="btnExport">⬇️ تصدير</button>
+    <button class="btn ghost" id="btnLogout" title="خروج ودخول بحساب صف آخر">🚪 خروج</button>
+    <button class="btn primary" id="btnSettings">⚙️ الإعدادات</button>
+  </header>
+
+  <div class="panels" id="panels">
+    <div class="panel" id="panelZones">
+      <div class="zones" id="zones"></div>
+      <div class="panelfoot">
+        <button class="sbtn" id="btnRegions" title="إنشاء/تعديل المناطق المسمّاة">⚙️ إدارة المناطق المسمّاة</button>
+        <button class="sbtn" id="btnZonesClear">↺ إلغاء فلتر المنطقة</button>
+      </div>
+    </div>
+    <div class="panel" id="panelVisit">
+      <div class="statusbar visitbar" id="visitbar"></div>
+    </div>
+    <div class="panel" id="panelStatus">
+      <div class="statusbar grades" id="grades"></div>
+      <div class="statusbar" id="statusbar"></div>
+    </div>
+  </div>
+
+  <main>
+    <aside id="side">
+      <div class="side-head">
+        <b id="count">—</b>
+        <span id="countLbl">عنوان</span>
+        <span class="mini" id="fixedCount"></span>
+      </div>
+      <div class="sortbar" id="sortbar"></div>
+      <div id="reviewBar">
+        <div class="r1">
+          <b>وضع المراجعة</b>
+          <span id="revPos" class="pos">—</span>
+        </div>
+        <div class="bar"><i id="revBarFill"></i></div>
+        <div class="r2">
+          <button id="revPrev" title="السابق (←)">→ السابق</button>
+          <button id="revNext" title="التالي (→)">التالي ←</button>
+          <button id="revOk" class="ok" title="اعتماد (A)">✓ اعتماد وتم</button>
+          <button id="revEdit" class="warn" title="تعديل الإحداثيات (E)">✏️ تعديل الموقع</button>
+        </div>
+        <div class="revby" id="revBy"></div>
+      </div>
+      <div id="tourPanel">
+        <div class="tour-head">
+          <div class="t1"><span>🚶 دليل الرحلة</span><button class="x" id="tourExit">إنهاء</button></div>
+          <div class="t2" id="tourStats"></div>
+          <div class="t3" id="tourModes">
+            <button data-order="near">الأقرب أولًا</button>
+            <button data-order="far">الأبعد أولًا</button>
+            <button data-order="path">مسار متتابع</button>
+          </div>
+          <div class="t4" id="tourRoute"></div>
+        </div>
+        <div id="tourSteps"></div>
+      </div>
+      <div id="list"></div>
+    </aside>
+    <section id="mapwrap">
+      <div id="map"></div>
+      <div class="banner" id="banner"></div>
+      <div id="rectBar">
+        <span class="n" id="rectCount">محدد: ٠</span>
+        <span class="tip">اسحب المستطيل نفسه لتحريكه · ارسم واحد جديد لتغييره</span>
+        <button id="rectDone" class="primary">✓ إنهاء</button>
+        <button id="rectClear">✖ مسح</button>
+      </div>
+      <div class="placeMode" id="placeMode">
+        <span id="placeModeText">اضغط على الخريطة لتحديد الموقع</span>
+        <button id="placeCancel">إلغاء</button>
+      </div>
+      <div id="selbar">
+        <span class="n" id="selCount">محدد: ٠</span>
+        <button id="selAll">تحديد الكل الظاهر</button>
+        <button id="selClear">إلغاء التحديد</button>
+        <button class="primary" id="selSave">🗂️ احفظ كمنطقة مسمّاة</button>
+        <select id="selPickRegion" title="المناطق المسمّاة"></select>
+        <button id="selRect" class="on">⬚ مستطيل: يعمل</button>
+        <button id="selAdd">➕ أضف</button>
+        <button id="selMove">↔ انقل</button>
+        <button id="selExit">إنهاء</button>
+        <span class="n" id="selTarget" style="display:none"></span>
+      </div>
+      <div class="map-note">
+        في وضع <b>☑️ تحديد</b> اسحب مستطيل على الخريطة ياخد كل الدبابيس الموجود داخل ·
+        اضغط رقم العنوان في القائمة يظهر <b>دبوس برتقالي كبير</b> على مكانه · الدائرة الكبيرة = عدة عناوين في نفس المكان · اسحب أي دبوس أو الصق إحداثيات في «✏️ تعديل الموقع»
+      </div>
+      <div class="tourHud" id="tourHud">
+        <button id="hudLoc" title="تحديث موقعي (G)">📡 موقعي</button>
+        <button id="hudFollow" title="تتبع مستمر">🎯 تتبع</button>
+        <button id="hudNext" class="go" title="المحطة التالية (→)">التالي ←</button>
+        <button id="hudPrev" title="السابق (←)">→ السابق</button>
+        <div class="st" id="hudStatus">—</div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <span>الإجمالي: <span class="k" id="fTotal">0</span></span>
+    <span>المعروض: <span class="k" id="fShown">0</span></span>
+    <span>مواقع مؤكدة: <span class="k" id="fFixed">0</span></span>
+    <span>مراجعة معتمدة: <span class="k" id="fRev">0</span></span>
+    <span id="fSave"></span>
+    <span id="fProv"></span>
+  </footer>
+</div>
+
+<div class="modal" id="modal">
+  <div class="sheet">
+    <h2 id="modalTitle">الإعدادات</h2>
+    <div class="body" id="modalBody"></div>
+    <div class="foot" id="modalFoot"></div>
+  </div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="config.js?v=7"></script>
+<script src="data.js?v=7"></script>
+<script src="auth.js?v=7"></script>
+<script src="app.js?v=7"></script>
+</body>
+</html>

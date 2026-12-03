@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="robots" content="noindex,nofollow" />
+<title>دخول — كشف الافتقاد</title>
+<style>
+  :root{ --brand:#1f3864; --brand2:#2c5aa0; --line:#e2e7f0; --ink:#12203a; --muted:#5f6b80; }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{
+    margin:0; display:grid; place-items:center; background:linear-gradient(160deg,#22406f,#12203a);
+    font-family:"Segoe UI","Noto Naskh Arabic",Tahoma,Arial,sans-serif; color:var(--ink); padding:18px;
+  }
+  .card{
+    width:min(420px,100%); background:#fff; border-radius:18px; padding:26px 24px 20px;
+    box-shadow:0 24px 70px rgba(0,0,0,.4);
+  }
+  .logo{
+    width:52px;height:52px;border-radius:14px;background:var(--brand);color:#fff;display:grid;place-items:center;
+    font-size:26px;font-weight:700;margin:0 auto 10px;
+  }
+  h1{margin:0 0 4px;font-size:18px;text-align:center}
+  .sub{margin:0 0 18px;font-size:12.5px;color:var(--muted);text-align:center;line-height:1.6}
+  label{display:block;font-size:12.5px;color:var(--muted);margin:10px 0 5px}
+  input{
+    width:100%;padding:11px 12px;border:1px solid var(--line);border-radius:10px;font-family:inherit;
+    font-size:14px; background:#fbfcfe;
+  }
+  input:focus{outline:none;border-color:var(--brand2);background:#fff;box-shadow:0 0 0 3px #2c5aa026}
+  input#pass{direction:ltr;text-align:left;letter-spacing:3px}
+  button{
+    width:100%;margin-top:16px;padding:11px;border:0;border-radius:11px;background:var(--brand);color:#fff;
+    font-family:inherit;font-size:14.5px;font-weight:600;cursor:pointer;
+  }
+  button:hover{background:#26467c}
+  .ok{display:none;margin-top:10px;padding:10px 12px;border-radius:10px;
+      background:#e7f8ee;border:1px solid #9fdcb7;color:#14683a;font-size:14px;line-height:1.6}
+  .ok.show{display:block}
+  .linklike{background:none;border:0;color:#2d6cdf;font-size:13px;cursor:pointer;padding:8px 0;text-decoration:underline}
+  .err{
+    margin-top:12px;background:#fff1f1;border:1px solid #f3b8b8;color:#a51e1e;border-radius:9px;
+    padding:8px 10px;font-size:12.5px;display:none;
+  }
+  .err.show{display:block}
+  .hint{
+    margin-top:16px;border-top:1px solid var(--line);padding-top:12px;font-size:11.5px;color:var(--muted);
+    line-height:1.8; text-align:center;
+  }
+  .hint code{background:#eef2f8;border-radius:5px;padding:1px 5px;direction:ltr;display:inline-block}
+  .pinned{
+    margin-top:12px;background:#eef7f2;border:1px solid #bfe3d3;color:#0d6b4d;border-radius:9px;
+    padding:8px 10px;font-size:12px;text-align:center;display:none;
+  }
+  .pinned.show{display:block}
+  .gwrap{display:none; margin:2px 0 6px}
+  .gwrap.show{display:block}
+  .gwrap #gbtn{display:flex; justify-content:center}
+  .gnote{margin-top:10px; font-size:11.5px; color:var(--muted); text-align:center; line-height:1.7}
+  .gwrap iframe{margin:0 auto}
+</style>
+</head>
+<body>
+<form class="card" id="form" autocomplete="off">
+  <div class="logo">✝</div>
+  <h1>كشف الافتقاد — خريطة العناوين</h1>
+  <p class="sub" id="subline">ادخل باسم الصف وكلمة السر لعرض بيانات صفك فقط.</p>
+
+  <div id="gwrap" class="gwrap">
+    <div id="gbtn"></div>
+    <div class="gnote">الدخول بحساب Google المصرّح له من إدارة الافتقاد — الصلاحية (كل الصفوف / صف واحد) بتتحدد من الشيت.</div>
+  </div>
+
+  <div id="legacy">
+  <label for="user" id="userLabel">اسم المستخدم</label>
+  <input id="user" list="userlist" placeholder="grade_2" autocomplete="username" />
+  <datalist id="userlist"></datalist>
+
+  <label for="pass">كلمة السر</label>
+  <input id="pass" type="password" placeholder="222" autocomplete="current-password" />
+
+  <button type="submit" id="goBtn">دخول</button>
+  <button type="button" class="linklike" id="reqOpen">ليس لديك حساب؟ اطلب صلاحية</button>
+  </div>
+
+  <div id="reqWrap" style="display:none">
+    <p class="sub" style="margin:4px 0 10px">اكتب بياناتك — سيصادق المسؤول على بريدك ويحدد صفّك، وبعدها يمكنك الدخول.</p>
+    <label for="rName">الاسم</label>
+    <input id="rName" placeholder="اسمك الكامل" autocomplete="name" />
+    <label for="rMail">البريد الإلكتروني</label>
+    <input id="rMail" type="email" placeholder="name@gmail.com" autocomplete="email" />
+    <label for="rGrade">الصف</label>
+    <select id="rGrade">
+      <option value="1">الصف الأول</option>
+      <option value="2">الصف الثاني</option>
+      <option value="3">الصف الثالث</option>
+      <option value="4">الصف الرابع</option>
+      <option value="5">الصف الخامس</option>
+      <option value="6">الصف السادس</option>
+    </select>
+    <label for="rPass">كلمة السر التي تختارها (٨ أحرف على الأقل)</label>
+    <input id="rPass" type="password" autocomplete="new-password" />
+    <label for="rNote">ملاحظة للمسؤول (اختياري)</label>
+    <input id="rNote" placeholder="مثال: خادم افتقاد الصف الثالث" />
+    <button type="button" id="reqSend">إرسال الطلب</button>
+    <button type="button" class="linklike" id="reqCancel">رجوع للدخول</button>
+  </div>
+  <div class="err" id="err"></div>
+  <div class="ok" id="okmsg"></div>
+  <div class="pinned" id="pinned"></div>
+
+  <div class="hint" id="legacyHint">
+    للتجربة: <code>grade_2 / 222</code> يعرض الصف الثاني فقط<br />
+    <code>grade_0 / 000</code> مسؤول — كل الصفوف مع إمكانية الفلترة
+  </div>
+</form>
+
+<script src="config.js"></script>
+<script src="auth.js"></script>
+<script>
+(function () {
+  'use strict';
+  var AUTH = window.LOCORG_AUTH;
+  var form = document.getElementById('form');
+  var user = document.getElementById('user');
+  var pass = document.getElementById('pass');
+  var err = document.getElementById('err');
+  var list = document.getElementById('userlist');
+
+  if (AUTH.pinned != null) {
+    user.value = 'grade_' + AUTH.pinned;
+    document.getElementById('pinned').textContent = 'النسخة هذه للصف ' + AUTH.pinned + ' فقط (حزمة الفريق)';
+    document.getElementById('pinned').classList.add('show');
+    user.readOnly = true;
+    list.remove();
+    pass.focus();
+  } else {
+    AUTH.allowed().forEach(function (u) {
+      var o = document.createElement('option');
+      o.value = u;
+      list.appendChild(o);
+    });
+    user.value = '';
+    user.focus();
+  }
+
+  var existing = AUTH.get();
+  if (existing) { location.replace('index.html'); return; }
+
+  function showErr(msg) {
+    err.textContent = msg;
+    err.classList.add('show');
+  }
+
+  /* ================= الدخول بحساب Google ================= */
+  var CFG = window.LOCORG_CONFIG || {};
+  var API_BASE = String(CFG.api || '').trim();
+  var CLIENT_ID = String(CFG.clientId || '').trim();
+
+  function jsonp(params, timeoutMs) {
+    return new Promise(function (resolve, reject) {
+      var cb = '__loginCb' + Math.floor(Math.random() * 1e9);
+      var qs = Object.keys(params).map(function (k) {
+        return encodeURIComponent(k) + '=' + encodeURIComponent(params[k]);
+      }).join('&');
+      var sc = document.createElement('script');
+      var done = false;
+      function fin(e, d) {
+        if (done) return; done = true; clearTimeout(t);
+        try { delete window[cb]; } catch (x) { window[cb] = undefined; }
+        if (sc.parentNode) sc.parentNode.removeChild(sc);
+        e ? reject(e) : resolve(d);
+      }
+      var t = setTimeout(function () { fin(new Error('انتهت مهلة الاتصال بـ Google Sheets')); }, timeoutMs || 20000);
+      window[cb] = function (d) { fin(null, d); };
+      sc.onerror = function () { fin(new Error('تعذّر الوصول لرابط API — راجع config.js')); };
+      sc.src = API_BASE + (API_BASE.indexOf('?') < 0 ? '?' : '&') + qs +
+        (qs ? '&' : '') + 'callback=' + cb + '&_=' + Date.now();
+      document.head.appendChild(sc);
+    });
+  }
+
+  if (CFG.api && CLIENT_ID && CFG.googleFirst === true) {
+    document.getElementById('legacy').style.display = 'none';
+    var lh = document.getElementById('legacyHint');
+    if (lh) lh.style.display = 'none';
+    document.getElementById('gwrap').classList.add('show');
+    document.getElementById('subline').textContent =
+      'سجّل الدخول بحساب Google المصرّح له — سيظهر لك بيانات صفك فقط.';
+    var s2 = document.createElement('script');
+    s2.src = 'https://accounts.google.com/gsi/client';
+    s2.async = true;
+    s2.onload = function () {
+      if (!(window.google && google.accounts && google.accounts.id)) { showErr('تعذّر تحميل زر Google'); return; }
+      google.accounts.id.initialize({
+        client_id: CLIENT_ID,
+        ux_mode: 'popup',
+        auto_select: false,
+        cancel_on_tap_outside: true,
+        callback: function (resp) {
+          if (!resp || !resp.credential) { showErr('لم يصل توكن من Google — أعد المحاولة'); return; }
+          err.classList.remove('show');
+          jsonp({ action: 'login', idToken: resp.credential }).then(function (res) {
+            if (!res || !res.ok) { showErr((res && res.error) || 'الدخول مرفوض'); return; }
+            AUTH.setGoogle(res);
+            location.replace('index.html');
+          }).catch(function (e) { showErr(e.message); });
+        }
+      });
+      google.accounts.id.renderButton(document.getElementById('gbtn'), {
+        type: 'standard', theme: 'filled_blue', size: 'large',
+        text: 'signin_with', shape: 'pill', locale: 'ar', width: 300
+      });
+    };
+    s2.onerror = function () { showErr('تعذّر تحميل Google Sign-In (النت؟)'); };
+    document.head.appendChild(s2);
+  }
+
+  var API_BASE2 = String((window.LOCORG_CONFIG || {}).api || '').trim();
+
+  if (API_BASE2) {
+    document.getElementById('userLabel').textContent = 'البريد الإلكتروني';
+    user.setAttribute('placeholder', 'name@gmail.com');
+    user.setAttribute('type', 'email');
+    user.setAttribute('autocomplete', 'email');
+    var ul = document.getElementById('userlist');
+    if (ul) ul.remove();
+    var hint = document.getElementById('legacyHint');
+    if (hint) hint.innerHTML = 'الحساب بيتعمل من المسؤول من ⚙️ الإعدادات — ' +
+      'لو نسيت كلمة السر كلّم المسؤول.';
+  }
+
+  /* ================= طلب صلاحية أول مرة ================= */
+  var reqWrap = document.getElementById('reqWrap');
+  var okmsg = document.getElementById('okmsg');
+  function showOk(m) { okmsg.textContent = m; okmsg.classList.add('show'); err.classList.remove('show'); }
+  function openReq(prefillMail) {
+    reqWrap.style.display = '';
+    document.getElementById('legacy').style.display = 'none';
+    document.getElementById('gwrap').style.display = 'none';
+    document.getElementById('legacyHint').style.display = 'none';
+    if (prefillMail) document.getElementById('rMail').value = prefillMail;
+    document.getElementById('rName').focus();
+  }
+  function closeReq() {
+    reqWrap.style.display = 'none';
+    document.getElementById('legacy').style.display = '';
+    document.getElementById('gwrap').style.display = '';
+    document.getElementById('legacyHint').style.display = '';
+  }
+  if (!API_BASE2) {                       /* النسخة المحلية بأسماء الصفوف: لا توجد طلبات */
+    var ro = document.getElementById('reqOpen');
+    if (ro) ro.style.display = 'none';
+  }
+  document.getElementById('reqOpen').addEventListener('click', function () {
+    openReq(String(user.value || '').indexOf('@') > 0 ? user.value : '');
+  });
+  document.getElementById('reqCancel').addEventListener('click', closeReq);
+  document.getElementById('reqSend').addEventListener('click', function () {
+    if (!API_BASE2) { showErr('الطلب يعمل مع نسخة Google Sheets فقط'); return; }
+    var mail = String(document.getElementById('rMail').value || '').trim().toLowerCase();
+    var nm = String(document.getElementById('rName').value || '').trim();
+    var pw = String(document.getElementById('rPass').value || '');
+    var gr = document.getElementById('rGrade').value;
+    var nt = String(document.getElementById('rNote').value || '').trim();
+    if (mail.indexOf('@') < 1) { showErr('اكتب بريدًا إلكترونيًا صحيحًا'); return; }
+    if (nm.length < 3) { showErr('اكتب اسمك'); return; }
+    if (pw.length < 8) { showErr('كلمة السر يجب ألا تقل عن ٨ أحرف'); return; }
+    var btn = this;
+    btn.disabled = true; btn.textContent = '… جاري الإرسال';
+    err.classList.remove('show');
+    AUTH.requestAccess({ email: mail, name: nm, pass: pw, grade: gr, note: nt }, API_BASE2)
+      .then(function (d) {
+        btn.disabled = false; btn.textContent = 'إرسال الطلب';
+        showOk((d && d.error) || 'تم إرسال الطلب — في انتظار موافقة المسؤول، وبعدها يمكنك الدخول بنفس البريد وكلمة السر.');
+        reqWrap.style.display = 'none';
+        document.getElementById('legacy').style.display = '';
+        user.value = mail; pass.value = '';
+      })
+      .catch(function (ex) {
+        btn.disabled = false; btn.textContent = 'إرسال الطلب';
+        if (ex && ex.code === 'already') { showErr('هذا البريد الإلكتروني مسجّل — سجّل الدخول بكلمة السر'); closeReq(); }
+        else if (ex && ex.code === 'pending') showOk(ex.message);
+        else showErr((ex && ex.message) || 'غير قادر أبعت الطلب');
+      });
+  });
+
+  var busy = false;
+  form.addEventListener('submit', function (e) {
+    e.preventDefault();
+    if (busy) return;
+    if (!API_BASE2) {
+      var res = AUTH.check(user.value, pass.value);
+      if (!res.ok) { showErr(res.error); pass.select(); return; }
+      AUTH.set({ user: res.user, grade: res.grade, label: res.label, at: new Date().toISOString() });
+      location.replace('index.html');
+      return;
+    }
+    var email = String(user.value || '').trim();
+    if (email.indexOf('@') < 0) { showErr('اكتب بريدك الإلكتروني كاملًا'); user.focus(); return; }
+    if (!pass.value) { showErr('اكتب كلمة السر'); pass.focus(); return; }
+    busy = true;
+    err.classList.remove('show');
+    document.getElementById('goBtn').textContent = '… جاري الدخول';
+    AUTH.remoteLogin(email, pass.value, API_BASE2).then(function (data) {
+      AUTH.setGoogle ? AUTH.setGoogle({
+        email: data.email, grade: data.grade, label: data.label, token: data.token, exp: data.exp
+      }) : AUTH.set({ user: data.email, email: data.email, grade: data.grade,
+        label: data.label, token: data.token, exp: data.exp, at: new Date().toISOString() });
+      location.replace('index.html');
+    }).catch(function (ex) {
+      busy = false;
+      document.getElementById('goBtn').textContent = 'دخول';
+      if (ex && ex.code === 'not_registered') {
+        showErr('هذا البريد الإلكتروني غير مصرّح له — أرسل طلب صلاحية، وسيوافق عليه المسؤول.');
+        openReq(email);
+        return;
+      }
+      showErr(ex.message || 'الدخول مرفوض');
+      pass.select();
+    });
+  });
+})();
+</script>
+</body>
+</html>

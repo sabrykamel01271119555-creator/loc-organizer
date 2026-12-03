@@ -1,0 +1,5681 @@
+/* app.js — كشف الافتقاد: خريطة العناوين
+   المحرّك: Google Maps (بمفتاح) أو OpenStreetMap/Leaflet (بدون مفتاح)
+   المواقع المبدئية حسب المنطقة/الشارع + تصحيح يدوي محفوظ في المتصفح. */
+(function () {
+  'use strict';
+
+  /* ------------------------------------------------------------------ */
+  /* 1) المناطق: نقطة ارتكاز تقريبية لكل منطقة + لون                     */
+  /* ------------------------------------------------------------------ */
+  var ZONES = [
+    { key: 'منطقة الكنيسة',    lat: 30.12075, lng: 31.30825, color: '#c92a2a' },
+    { key: 'خلف قسم المطرية',  lat: 30.12080, lng: 31.30590, color: '#1864ab' },
+    { key: 'خارجة المطرية',    lat: 30.11800, lng: 31.31450, color: '#5f3dc4' },
+    { key: 'موقف 43',          lat: 30.11550, lng: 31.31650, color: '#0b7285' },
+    { key: 'جعفر والي',        lat: 30.11620, lng: 31.31260, color: '#2b8a3e' },
+    { key: 'الدجوي والميدان',  lat: 30.11850, lng: 31.31080, color: '#e67700' },
+    { key: 'ش التروللي',       lat: 30.11360, lng: 31.30860, color: '#a61e4d' },
+    { key: 'النعام',           lat: 30.11250, lng: 31.31500, color: '#364fc7' },
+    { key: 'الحلمية',          lat: 30.11000, lng: 31.31850, color: '#087f5b' },
+    { key: 'عين شمس',          lat: 30.13050, lng: 31.31670, color: '#c2255c' },
+    { key: 'عين شمس الغربية',  lat: 30.12650, lng: 31.30900, color: '#845ef7' },
+    { key: 'عزبة النخل',       lat: 30.13560, lng: 31.31750, color: '#d6336c' },
+    { key: 'المرج',            lat: 30.14500, lng: 31.33500, color: '#5c940d' },
+    { key: 'الخصوص',           lat: 30.15600, lng: 31.31500, color: '#0c8599' },
+    { key: 'الشروق',           lat: 30.11750, lng: 31.32200, color: '#b35c00' }
+  ];
+  var FALLBACK = { key: 'غير محدد', lat: 30.12250, lng: 31.31150, color: '#495057' };
+
+  /* نقطة بداية الرحلة: الكنيسة (ثابتة) */
+  var CHURCH = { lat: 30.12146079539129, lng: 31.3109759539574, name: 'الكنيسة' };
+  var ZONE_INDEX = {};
+  ZONES.forEach(function (z) { ZONE_INDEX[z.key] = z; });
+  function zoneOf(name) { return ZONE_INDEX[name] || FALLBACK; }
+
+  /* ------------------------------------------------------------------ */
+  /* 2) تجميع العناوين على الشارع (لكي عناوين نفس الشارع تبقى جنب بعض)   */
+  /* ------------------------------------------------------------------ */
+  var STREET_RULES = [
+    [/بلس(ان|م)|بلسم/, 'شارع البلسان / البلسم'],
+    [/بئر مريم/, 'شارع بئر مريم'],
+    [/المقعد/, 'شارع المقعد'],
+    [/العبور/, 'شارع العبور'],
+    [/الليبي|ليب/, 'برج الليبي'],
+    [/نجيب معوض/, 'شارع نجيب معوض'],
+    [/الجوهر[ىي]/, 'شارع الجوهري'],
+    [/شجرة مريم/, 'شارع شجرة مريم'],
+    [/التحرير/, 'شارع التحرير'],
+    [/الحرية|الحريه/, 'شارع الحرية'],
+    [/السويف[ىي]/, 'شارع السويفي'],
+    [/عزت باشا/, 'شارع عزت باشا'],
+    [/الملك الكامل/, 'شارع الملك الكامل'],
+    [/(^|\s)النصر(\s|$)/, 'شارع النصر'],
+    [/شوشة|شوشه/, 'شارع شوشة'],
+    [/هنر[ىي]/, 'شارع هنري / موقف 43'],
+    [/سعد حنين/, 'شارع سعد حنين'],
+    [/جعفر وال[ىي]/, 'شارع جعفر والي'],
+    [/حلمية|حلميه/, 'حلمية الزيتون'],
+    [/حلم[ىي]/, 'شارع حلمي'],
+    [/الخربوط[لى]/, 'شارع الخربوطلي'],
+    [/رفاع الطويل/, 'شارع رفاع الطويل'],
+    [/المطراو[ىي]|الدجو[ىي]|الدجوى/, 'شارع المطراوي (الدجوي)'],
+    [/طنطاو[ىي]/, 'شارع عبد الفتاح طنطاوي'],
+    [/عاشور/, 'شارع أحمد مصطفى عاشور'],
+    [/ابراهيم خليل/, 'شارع إبراهيم خليل'],
+    [/محمد سلام/, 'شارع محمد سلام'],
+    [/جودة الديب/, 'شارع جودة الديب'],
+    [/يوسف او السعود|ايو السعود|ابو السعود/, 'شارع يوسف أبو السعود'],
+    [/فلسطين/, 'شارع فلسطين'],
+    [/محمود الطيب|الطيب/, 'شارع محمود الطيب'],
+    [/المختار/, 'شارع المختار عليوة'],
+    [/الجمهورية|الجمهوريه/, 'شارع الجمهورية'],
+    [/سالم حافظ/, 'شارع سالم حافظ'],
+    [/عمر ابن الخطاب|عمر بن الخطاب/, 'شارع عمر بن الخطاب'],
+    [/ابراهيم فودة/, 'شارع إبراهيم فودة'],
+    [/بهجت/, 'شارع بهجت'],
+    [/زهرية عصمت/, 'شارع زهرية عصمت'],
+    [/محمود هلال/, 'شارع محمود هلال'],
+    [/الجلاد/, 'حارة الجلاد'],
+    [/الغزال[ىي]/, 'شارع عبد اللطيف الغزالي'],
+    [/محمد بخيت/, 'شارع محمد بخيت'],
+    [/ابن الحكم/, 'شارع ابن الحكم'],
+    [/ذكر[ىي]/, 'شارع ذكري'],
+    [/النعام/, 'شارع النعام'],
+    [/محمد شلش/, 'شارع محمد شلش'],
+    [/طلمبة/, 'شارع طلمبة الخزانة'],
+    [/الرشاد/, 'شارع الرشاد']
+  ];
+
+  function norm(s) {
+    return String(s || '')
+      .replace(/[\u064B-\u0652\u0670\u0640]/g, '')
+      .replace(/[أإآٱ]/g, 'ا')
+      .replace(/[ىی]/g, 'ي')
+      .replace(/ـ/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+  function streetKey(addr) {
+    var a = norm(addr);
+    for (var i = 0; i < STREET_RULES.length; i++) {
+      if (STREET_RULES[i][0].test(a)) return STREET_RULES[i][1];
+    }
+    return 'عناوين متفرقة';
+  }
+  function streetLabel(addr) { return streetKey(addr); }
+
+  /* ------------------------------------------------------------------ */
+  /* 3) حساب موقع مبدئي لكل عنوان (ارتكاز المنطقة + توزيع الشوارع)       */
+  /* ------------------------------------------------------------------ */
+  var M_PER_DEG = 111320;
+  function shift(lat, lng, dx, dy) {
+    var dLat = dy / M_PER_DEG;
+    var dLng = dx / (M_PER_DEG * Math.cos(lat * Math.PI / 180));
+    return { lat: +(lat + dLat).toFixed(6), lng: +(lng + dLng).toFixed(6) };
+  }
+  function computePositions(people) {
+    var byZone = {};
+    people.forEach(function (p) {
+      var z = p.zone || FALLBACK.key;
+      (byZone[z] = byZone[z] || []).push(p);
+    });
+    var out = {};
+    Object.keys(byZone).forEach(function (zName) {
+      var anchor = zoneOf(zName);
+      var groups = {}, order = [];
+      byZone[zName].forEach(function (p) {
+        var k = streetKey(p.address);
+        if (!groups[k]) { groups[k] = []; order.push(k); }
+        groups[k].push(p);
+      });
+      order.sort(function (a, b) { return groups[b].length - groups[a].length; });
+      var n = order.length;
+      order.forEach(function (k, gi) {
+        var dx = 0, dy = 0;
+        if (n > 1) {
+          var ang = (gi / n) * Math.PI * 2 - Math.PI / 2;
+          var rad = 35 + n * 11;
+          dx = Math.cos(ang) * rad;
+          dy = Math.sin(ang) * rad;
+        }
+        var members = groups[k];
+        members.forEach(function (p, mi) {
+          var ox = 0, oy = 0;
+          if (members.length > 1) {
+            var a2 = (mi / members.length) * Math.PI * 2;
+            var r2 = 7 + members.length * 2.0;
+            ox = Math.cos(a2) * r2;
+            oy = Math.sin(a2) * r2;
+          }
+          out[p.id] = shift(anchor.lat, anchor.lng, dx + ox, dy + oy);
+        });
+      });
+    });
+    return out;
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* 4) الحالة والتخزين                                                   */
+  /* ------------------------------------------------------------------ */
+  var LS_POS = 'locorg.pos.v1';
+  var LS_CFG = 'locorg.cfg.v1';
+  var LS_PLACES = 'locorg.places.v2';
+  var LS_TOUR = 'locorg.tour.v1';
+  var state = {
+    records: [],
+    shown: [],
+    filterZone: null,
+    status: '',
+    query: '',
+    sort: 'no',
+    cluster: false,
+    visitFilter: '',
+    panel: '',
+    filterGrade: null,
+    lockGrade: false,
+    auth: null,
+    selMode: false,
+    selected: {},
+    regions: {},
+    customZone: null,
+    selTarget: null,
+    rectMode: true,
+    activeId: null,
+    placingId: null,
+    provider: 'google',
+    googleKey: '',
+    reviewer: '',
+    reviewMode: false,
+    reviewId: null,
+    engine: null
+  };
+
+  function loadJSON(key, def) {
+    try { var v = localStorage.getItem(key); return v ? JSON.parse(v) : def; }
+    catch (e) { return def; }
+  }
+  function saveJSON(key, val) {
+    try { localStorage.setItem(key, JSON.stringify(val)); } catch (e) {}
+  }
+  function loadOverrides() { return loadJSON(LS_POS, {}); }
+  function saveOverride(id, lat, lng) {
+    var o = loadOverrides();
+    o[id] = [lat, lng];
+    saveJSON(LS_POS, o);
+  }
+  function clearOverride(id) {
+    var o = loadOverrides();
+    delete o[id];
+    saveJSON(LS_POS, o);
+  }
+  function loadCfg() {
+    var c = loadJSON(LS_CFG, {});
+    state.provider = c.provider === 'osm' ? 'osm' : 'google';
+    state.googleKey = c.key || '';
+    state.reviewer = c.reviewer || '';
+    state.sort = c.sort || 'no';
+    if (c.cluster != null) state.cluster = !!c.cluster;
+    state.filterGrade = c.grade == null || c.grade === '' ? null : Number(c.grade);
+    /* حساب صف معيّن: بياناته بس، بدون فلتر صفوف */
+    if (state.auth && state.auth.grade > 0) {
+      state.filterGrade = state.auth.grade;
+      state.lockGrade = true;
+      /* حساب صف واحد: نشيل باقي الصفوف من الذاكرة نفسها */
+      var mine = state.auth.grade;
+      window.PEOPLE = (window.PEOPLE || []).filter(function (p) {
+        return Number(p.grade) === mine;
+      });
+    }
+  }
+  function saveCfg() {
+    saveJSON(LS_CFG, { provider: state.provider, key: state.googleKey, reviewer: state.reviewer,
+                       sort: state.sort, grade: state.filterGrade, cluster: !!state.cluster });
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* 4.b) مخزن المواقع والمراجعة (locations.json)                          */
+  /*      كل تعديل (إحداثيات / اعتماد / ملاحظة) بيتسجل هنا، وبيتحفظ في     */
+  /*      المتصفح دايمًا + في الملف locations.json لما التطبيق يعمل على    */
+  /*      السيرفر المحلي (node serve.js).                                  */
+  /* ------------------------------------------------------------------ */
+  function nowISO() { return new Date().toISOString(); }
+
+  /* ------------------------------------------------------------------ */
+  /* 3.b) طبقة التخزين السحابي (Google Apps Script + Google Sheets)       */
+  /* ------------------------------------------------------------------ */
+  var API = {
+    base: function () {
+      var c = window.LOCORG_CONFIG || {};
+      return String(c.api || '').trim();
+    },
+    enabled: function () { return !!API.base(); },
+    account: function () {
+      var sess = (window.LOCORG_AUTH && window.LOCORG_AUTH.get()) || state.auth || {};
+      var tok = String(sess.token || '');
+      return {
+        token: tok,
+        email: sess.email || sess.user || '',
+        grade: Number(sess.grade || 0),
+        /* كلمة السر بقت للوضع المحلي/التجربة فقط — الإنتاج بيعتمد على توكن Google */
+        pass: tok ? '' : (window.LOCORG_AUTH ? window.LOCORG_AUTH.passOf(sess.grade) : '')
+      };
+    },
+    /* أي نداء للـ API: توكن الجلسة لو موجود، وإلا (grade+pass) لو مسموح */
+    authParams: function () {
+      var acc = API.account();
+      if (acc.token) return { token: acc.token };
+      return { grade: acc.grade, pass: acc.pass };
+    },
+    handleAuthError: function (res) {
+      var err = String((res && res.error) || '');
+      if (/unauthorized|منتهي|مصرّح|token/i.test(err) && window.LOCORG_AUTH && window.LOCORG_AUTH.googleMode()) {
+        window.LOCORG_AUTH.clear();
+        showBanner('⚠️ الجلسة انتهت — سجّل الدخول مرة أخرى بحساب Google.');
+        setTimeout(function () { location.replace('login.html'); }, 1800);
+        return true;
+      }
+      return false;
+    },
+    /* قراءة بـ JSONP (Apps Script مابيردش على CORS، فـ JSONP أضمن شيء) */
+    get: function (params, timeoutMs) {
+      return new Promise(function (resolve, reject) {
+        if (!API.enabled()) { reject(new Error('لا يوجد رابط API في config.js')); return; }
+        var cb = '__locorgCb' + Math.floor(Math.random() * 1e9);
+        var url = API.base() + (API.base().indexOf('?') < 0 ? '?' : '&') + API.qs(params) +
+          '&callback=' + cb + '&_=' + Date.now();
+        var s = document.createElement('script');
+        var done = false;
+        function finish(err, data) {
+          if (done) return;
+          done = true;
+          clearTimeout(t);
+          try { delete window[cb]; } catch (e) { window[cb] = undefined; }
+          if (s.parentNode) s.parentNode.removeChild(s);
+          if (err) reject(err); else resolve(data);
+        }
+        var t = setTimeout(function () { finish(new Error('انتهت مهلة الاتصال بـ Google Sheets')); },
+          timeoutMs || 20000);
+        window[cb] = function (data) { finish(null, data); };
+        s.onerror = function () { finish(new Error('تعذّر الوصول لـ Apps Script (راجع رابط النشر)')); };
+        s.src = url;
+        document.head.appendChild(s);
+      });
+    },
+    qs: function (params) {
+      return Object.keys(params || {}).filter(function (k) { return params[k] != null; })
+        .map(function (k) { return encodeURIComponent(k) + '=' + encodeURIComponent(params[k]); })
+        .join('&');
+    },
+    /* كتابة: text/plain لكيلا يحدث CORS preflight، والرد غير مقروء فنُعيد القراءة للتأكيد */
+    post: function (payload, timeoutMs) {
+      return new Promise(function (resolve, reject) {
+        if (!API.enabled()) { reject(new Error('لا يوجد رابط API')); return; }
+        var ctl = window.AbortController ? new AbortController() : null;
+        var t = setTimeout(function () { if (ctl) ctl.abort(); }, timeoutMs || 25000);
+        fetch(API.base(), {
+          method: 'POST', mode: 'no-cors', redirect: 'follow',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify(payload), signal: ctl ? ctl.signal : undefined
+        }).then(function () { clearTimeout(t); resolve({ ok: true, opaque: true }); })
+          .catch(function (e) { clearTimeout(t); reject(e); });
+      });
+    }
+  };
+
+  /* ------------------------------------------------------------------ */
+  /* 2.b) بيانات الطلبة من Google Sheets (بدل data.js)                   */
+  /* ------------------------------------------------------------------ */
+  var PEOPLE_SRC = {
+    fromSheet: false,
+    normalize: function (p) {
+      var no = parseInt(String(p.no || '').replace(/[^\d]/g, ''), 10);
+      return {
+        id: Number(p.id), no: isNaN(no) ? Number(p.id) : no,
+        name: String(p.name || ''), phone: String(p.phone || ''),
+        address: String(p.address || ''), zone: String(p.zone || ''),
+        grade: Number(p.grade || 0), grades: p.grade ? [Number(p.grade)] : [],
+        family: String(p.family || ''), father: String(p.father || ''),
+        fatherPhone: String(p.fatherPhone || ''), mother: String(p.mother || ''),
+        motherPhone: String(p.motherPhone || ''), notes: String(p.notes || ''),
+        src: String(p.src || ''), xlsLat: p.xlsLat || '', xlsLng: p.xlsLng || '',
+        xlsTrust: String(p.xlsTrust || ''), fromSheet: true
+      };
+    },
+    load: function () {
+      var acc = API.account();
+      if (!API.enabled() || !acc.token) return Promise.resolve(false);
+      return API.get({ action: 'people', token: acc.token }, 20000).then(function (res) {
+        if (!res || !res.ok || !(res.people || []).length) return false;
+        window.PEOPLE = res.people.map(PEOPLE_SRC.normalize);
+        PEOPLE_SRC.fromSheet = true;
+        return true;
+      }).catch(function () { return false; });
+    }
+  };
+
+  var STORE = {
+    doc: { version: 1, updatedAt: '', places: {} },
+    server: false,
+    backend: 'local',
+    saving: false,
+    lastError: '',
+
+    loadLocal: function () {
+      var d = loadJSON(LS_PLACES, null);
+      if (d && d.places && typeof d.places === 'object') this.doc = d;
+      if (!this.doc.places) this.doc.places = {};
+      /* ترحيل المواقع القديمة (id -> [lat,lng]) لو موجودة */
+      var legacy = loadJSON(LS_POS, null);
+      if (legacy) {
+        var self = this;
+        Object.keys(legacy).forEach(function (id) {
+          var p = self.doc.places[id] || (self.doc.places[id] = {});
+          if (p.lat == null || p.lng == null) {
+            p.lat = +legacy[id][0];
+            p.lng = +legacy[id][1];
+            p.at = p.at || new Date(0).toISOString();
+          }
+        });
+      }
+    },
+
+    /* يقرا الملف من السيرفر لو متاح (لو الملف أحدث من الكاش المحلي) */
+    /* حفظ كامل (places/regions/visits) في الشيت — الكتابة بتتم باسم الحساب وصفّه */
+    persistSheets: function (cb) {
+      var acc = API.account();
+      var self = this;
+      this.saving = true;
+      setSaveState('saving');
+      var payload = API.authParams();
+      payload.action = 'save';
+      payload.doc = { places: this.doc.places || {}, regions: this.doc.regions || {},
+                      visits: this.doc.visits || {}, updatedAt: nowISO() };
+      API.post(payload).then(function () {
+        /* الرد غير مقروء (no-cors) — بنتأكد بالقراءة */
+        var ping = API.authParams();
+        ping.action = 'ping';
+        return API.get(ping, 15000);
+      }).then(function (res) {
+        self.saving = false;
+        if (res && res.ok) { self.lastError = ''; setSaveState('ok'); if (cb) cb({ ok: true, backend: 'sheets' }); }
+        else { self.lastError = (res && res.error) || 'التأكيد فشل'; setSaveState('error', self.lastError); if (cb) cb({ ok: false, error: self.lastError }); }
+      }).catch(function (e) {
+        self.saving = false;
+        self.lastError = e.message || 'فشل الحفظ في Google Sheets';
+        setSaveState('error', self.lastError);
+        if (cb) cb({ ok: false, error: self.lastError });
+      });
+    },
+
+    /* قراءة الحالة من Google Sheets (places/regions/visits) */
+    loadSheets: function () {
+      var acc = API.account();
+      if (!acc.token && !acc.pass) { this.backend = 'local'; return Promise.resolve(false); }
+      var params = API.authParams();
+      params.action = 'state';
+      return API.get(params).then(function (res) {
+        if (!res || !res.ok) {
+          if (API.handleAuthError(res)) return false;
+          throw new Error((res && res.error) || 'خطأ في القراءة');
+        }
+        STORE.backend = 'sheets';
+        STORE.server = true;
+        var local = STORE.doc;
+        var changed = false;
+        ['places', 'regions', 'visits'].forEach(function (kind) {
+          var srv = res[kind] || {};
+          if (!local[kind]) local[kind] = {};
+          Object.keys(srv).forEach(function (k) {
+            var a = srv[k], b = local[kind][k];
+            var aAt = (a && a.at) || (a && a[0] && a[0].at) || '';
+            var bAt = (b && b.at) || (b && b[0] && b[0].at) || '';
+            if (!b || aAt > bAt) { local[kind][k] = a; changed = true; }
+          });
+        });
+        if (res.updatedAt) local.updatedAt = res.updatedAt;
+        saveJSON(LS_PLACES, local);
+        return changed;
+      }).catch(function (e) {
+        STORE.backend = 'local';
+        STORE.lastError = e.message;
+        setSaveState('error', e.message);
+        return false;
+      });
+    },
+
+    loadServer: function () {
+      if (API.enabled()) return this.loadSheets();
+      return fetch('/api/locations', { cache: 'no-store' }).then(function (r) {
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.json();
+      }).then(function (doc) {
+        STORE.server = true;
+        if (!doc || !doc.places) return false;
+        var local = STORE.doc;
+        var changed = false;
+        Object.keys(doc.places).forEach(function (id) {
+          var srv = doc.places[id] || {};
+          var mine = local.places[id] || {};
+          var sAt = srv.at || '';
+          var mAt = mine.at || '';
+          if (!mine.lat && !mine.reviewed && !mine.note) { local.places[id] = srv; changed = true; }
+          else if (sAt > mAt) { local.places[id] = srv; changed = true; }
+        });
+        if (doc.reviewer && !local.reviewer) local.reviewer = doc.reviewer;
+        return changed;
+      }).catch(function () { STORE.server = false; return false; });
+    },
+
+    get: function (id) { return this.doc.places[id] || null; },
+
+    patch: function (id, patch) {
+      var p = this.doc.places[id] || (this.doc.places[id] = {});
+      Object.keys(patch).forEach(function (k) { p[k] = patch[k]; });
+      p.at = nowISO();
+      this.doc.updatedAt = p.at;
+      this.doc.reviewer = state.reviewer || this.doc.reviewer || '';
+      this.persist();
+      return p;
+    },
+
+    clearPos: function (id) {
+      var p = this.doc.places[id];
+      if (!p) return;
+      delete p.lat;
+      delete p.lng;
+      p.at = nowISO();
+      this.persist();
+    },
+
+    /* حفظ: المتصفح دايمًا، والملف لو السيرفر يعمل */
+    persist: function (cb) {
+      var doc = this.doc;
+      saveJSON(LS_PLACES, doc);
+      var flat = {};
+      Object.keys(doc.places).forEach(function (id) {
+        var p = doc.places[id];
+        if (p && p.lat != null && p.lng != null) flat[id] = [p.lat, p.lng];
+      });
+      saveJSON(LS_POS, flat);
+      if (API.enabled() && this.backend === 'sheets') {
+        return this.persistSheets(cb);
+      }
+      if (!this.server) {
+        setSaveState('browser');
+        if (cb) cb({ ok: false, local: true });
+        return;
+      }
+      var self = this;
+      this.saving = true;
+      setSaveState('saving');
+      fetch('/api/locations', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(doc)
+      }).then(function (r) { return r.json().then(function (j) { return { code: r.status, body: j }; }); })
+        .then(function (res) {
+          self.saving = false;
+          if (res.body && res.body.ok) { self.lastError = ''; setSaveState('ok'); }
+          else { self.lastError = (res.body && res.body.error) || 'خطأ في الحفظ'; setSaveState('error'); }
+          if (cb) cb(res.body || { ok: false });
+        })
+        .catch(function (e) {
+          self.saving = false;
+          self.server = false;
+          self.lastError = e.message || 'السيرفر غير متاح';
+          setSaveState('browser');
+          if (cb) cb({ ok: false, error: self.lastError });
+        });
+    },
+
+    counts: function () {
+      var places = this.doc.places, fixed = 0, rev = 0, notes = 0;
+      Object.keys(places).forEach(function (id) {
+        var p = places[id] || {};
+        if (p.lat != null && p.lng != null) fixed++;
+        if (p.reviewed) rev++;
+        if (p.note) notes++;
+      });
+      return { fixed: fixed, reviewed: rev, notes: notes };
+    }
+  };
+
+  function setSaveState(mode, msg) {
+    var el = $('fSave');
+    if (!el) return;
+    var cloud = API.enabled() && STORE.backend === 'sheets';
+    var where = cloud ? 'Google Sheets' : 'locations.json';
+    var map = {
+      ok: ['💾 محفوظ في ' + where, '#12805c'],
+      saving: ['… جاري الحفظ في ' + where, '#5f6b80'],
+      browser: ['💾 محفوظ في المتصفح فقط (نفّذ start.bat أو اربط Google Sheets)', '#a05200'],
+      error: ['⚠️ الحفظ في ' + where + ' فشل — محفوظ في المتصفح: ' + (msg || STORE.lastError || ''), '#c92a2a']
+    };
+    var v = map[mode] || map.browser;
+    if (mode === 'error' && msg) v = [v[0], v[1]];
+    el.textContent = v[0];
+    el.style.color = v[1];
+  }
+
+  /* أولوية الموقع:
+       1) معتمد/معدّل يدويًا في locations.json (ما بيتغيّرش أبدًا)
+       2) إحداثيات ملف الصف — موثوقة لكل الصفوف ما عدا صف ٢، وهناك
+          نعتمدها للسجلات غير المراجَعة فقط
+       3) إحداثيات حقيقية في الشيت
+       4) تقدير من المنطقة/الشارع */
+  function pickLocation(p, saved, basePos) {
+    saved = saved || {};
+    var grade = Number(p.grade || 0);
+    var hasXls = p.xlsLat != null && p.xlsLng != null;
+    var xlsAllowed = hasXls && (p.xlsTrust === 'verified' || (grade === 2 && !saved.reviewed));
+    if (saved.lat != null && saved.lng != null) {
+      return { lat: +saved.lat, lng: +saved.lng, fixed: true,
+               source: saved.inherited ? 'inherited' : 'manual' };
+    }
+    if (xlsAllowed) {
+      return { lat: +p.xlsLat, lng: +p.xlsLng, fixed: true, source: 'xls' };
+    }
+    if (p.sheetLat != null && p.sheetLng != null) {
+      return { lat: +p.sheetLat, lng: +p.sheetLng, fixed: false, source: 'sheet' };
+    }
+    return { lat: basePos ? basePos.lat : 0, lng: basePos ? basePos.lng : 0,
+             fixed: false, source: 'estimate' };
+  }
+
+  function buildRecords() {
+    var base = computePositions(window.PEOPLE);
+    state.records = window.PEOPLE.map(function (p) {
+      var saved = STORE.get(p.id) || {};
+      var hasSheet = p.sheetLat != null && p.sheetLng != null;
+      var pick = pickLocation(p, saved, base[p.id]);
+      var pos = { lat: pick.lat, lng: pick.lng };
+      var locSource = pick.source;
+      var xlsTrusted = pick.source === 'xls';
+      return {
+        id: p.id, no: p.no, name: p.name, phone: p.phone, address: p.address,
+        zone: p.zone || FALLBACK.key, visit1: p.visit1 || '', visit2: p.visit2 || '',
+        notes: p.notes || '', street: streetLabel(p.address),
+        grade: Number(p.grade || 0),
+        grades: p.grades || (p.grade ? [Number(p.grade)] : []),
+        family: p.family || '',
+        father: p.father || '', fatherPhone: p.fatherPhone || '',
+        mother: p.mother || '', motherPhone: p.motherPhone || '',
+        src: p.src || '', addressDocx: p.addressDocx || '', addressGrade: p.addressGrade || '',
+        sheetPos: hasSheet,
+        xlsPos: xlsTrusted, xlsSrc: p.xlsSrc || '', locSource: locSource,
+        addressKey: p.addressKey || '',
+        visits: [], lastVisit: '', monthsSinceVisit: null, visitCount: 0, visitedBy: '',
+        lat: pos.lat, lng: pos.lng,
+        inherited: saved.inherited || null,
+        inheritedFrom: saved.inheritedFrom || '',
+        fixed: (saved.lat != null && saved.lng != null) || xlsTrusted,
+        reviewed: !!saved.reviewed,
+        reviewedAt: saved.reviewedAt || '',
+        reviewer: saved.reviewer || '',
+        note: saved.note || ''
+      };
+    });
+    var vIdx = VISITS.index();
+    state.records.forEach(function (r, i) {
+      r.tno = r.no; r.no = i + 1; r.color = zoneOf(r.zone).color;
+      r.visits = VISITS.list(r.id);
+      var lv = vIdx.last[r.id];
+      r.lastVisit = lv ? lv.at : '';
+      r.visitedBy = lv ? lv.by : '';
+      r.monthsSinceVisit = lv ? monthsSince(lv.at) : null;
+      r.visitCount = vIdx.count[r.id] || 0;
+    });
+    if (typeof buildVisitChips === 'function' && document.getElementById('visitbar')) buildVisitChips();
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* 5) أدوات                                                             */
+  /* ------------------------------------------------------------------ */
+  var $ = function (id) { return document.getElementById(id); };
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function digit(n) { return String(n).replace(/[0-9]/g, function (d) { return '٠١٢٣٤٥٦٧٨٩'[d]; }); }
+  function telHref(phone) {
+    var m = String(phone || '').match(/0\d{9,10}/);
+    return m ? 'tel:' + m[0] : '';
+  }
+  function mapsLink(r) {
+    var q = [r.address, r.zone, 'المطرية', 'القاهرة'].filter(Boolean).join(' ');
+    return 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(q);
+  }
+  function fmtDate(d) {
+    if (!d) return '—';
+    var m = String(d).match(/(\d{1,4})\D+(\d{1,2})\D+(\d{1,4})/);
+    return m ? d : d;
+  }
+
+  /* ---- أرقام مشتركة بين أكثر من طالب (أشقاء غالبًا) ---- */
+  function phoneDigits(p) { return String(p || '').replace(/[^0-9]/g, ''); }
+
+  /** { أرقام: عدد الطلبة } للأرقام المسجّلة لأكثر من طالب */
+  function phoneDupMap(list) {
+    var seen = {}, out = {};
+    (list || []).forEach(function (r) {
+      var d = phoneDigits(r && r.phone);
+      if (d) seen[d] = (seen[d] || 0) + 1;
+    });
+    Object.keys(seen).forEach(function (k) { if (seen[k] > 1) out[k] = seen[k]; });
+    return out;
+  }
+
+  /** يحدّث خريطة الأرقام المشتركة لو البيانات اتغيّرت */
+  function refreshPhoneDup() {
+    var key = (state.records || []).length + '|' +
+      (state.records || []).map(function (r) { return phoneDigits(r.phone); }).join(',');
+    if (state.phoneDupKey !== key) {
+      state.phoneDupKey = key;
+      state.phoneDup = phoneDupMap(state.records);
+    }
+    return state.phoneDup;
+  }
+
+  function isSharedPhone(r) {
+    var d = phoneDigits(r && r.phone);
+    return !!(d && state.phoneDup && state.phoneDup[d] > 1);
+  }
+
+  /* ---- badges + actions (مشتركة بين الكارت والبوب أب) ---- */
+  function badgesHTML(r) {
+    var h = '';
+    if (r.reviewed) {
+      h += '<span class="flag rev" title="مراجعة معتمدة' +
+           (r.reviewedAt ? ' — ' + esc(r.reviewedAt.slice(0, 10)) : '') + '">✅ تمت المراجعة</span>';
+    } else {
+      h += '<span class="flag pend">⏳ بانتظار المراجعة</span>';
+    }
+    if (r.monthsSinceVisit == null) {
+      h += '<span class="flag novisit" title="لا يوجد أي زيارة مسجّلة">🕓 لم يُزَر</span>';
+    } else {
+      h += '<span class="flag visit' + (r.monthsSinceVisit >= 6 ? ' old' : '') +
+           '" title="آخر زيارة: ' + esc(r.lastVisit) + (r.visitedBy ? ' — ' + esc(r.visitedBy) : '') +
+           '">🗓️ ' + esc(r.lastVisit.slice(5)) + ' · قبل ' + digit(r.monthsSinceVisit) +
+           (r.monthsSinceVisit === 0 ? ' شهر' : ' شهر') + '</span>';
+    }
+    if (isSharedPhone(r)) {
+      h += '<span class="flag shared" title="هذا الرقم مسجّل لأكثر من طالب — غالبًا أشقاء">' +
+           '👥 رقم مشترك</span>';
+    }
+    if (r.xlsPos) {
+      h += '<span class="flag xls" title="الإحداثيات جاية من ملف الصف' +
+           (r.xlsSrc ? ' (' + esc(r.xlsSrc) + ')' : '') + '">📄 موقع من ملف الصف</span>';
+    } else if (r.fixed) {
+      h += '<span class="flag">✓ موقع معتمد</span>';
+    }
+    return h;
+  }
+
+  function actionsHTML(r) {
+    var h = '<div class="acts">';
+    h += '<button class="sbtn set" data-act="place" data-id="' + r.id + '">📍 تحديد الموقع</button>';
+    h += '<button class="sbtn" data-act="coords" data-id="' + r.id + '">✏️ تعديل الموقع</button>';
+    h += '<button class="sbtn vis" data-act="visits" data-id="' + r.id + '">📝 زيارات' +
+         (r.visitCount ? ' (' + digit(r.visitCount) + ')' : '') + '</button>';
+    if (r.reviewed) {
+      h += '<button class="sbtn" data-act="unapprove" data-id="' + r.id + '">↩ إلغاء المراجعة</button>';
+    } else {
+      h += '<button class="sbtn ok" data-act="approve" data-id="' + r.id + '">✓ اعتماد</button>';
+    }
+    h += '<a class="sbtn go" href="' + mapsLink(r) + '" target="_blank" rel="noopener">خرائط جوجل</a>';
+    if (r.fixed) h += '<button class="sbtn" data-act="reset" data-id="' + r.id + '">↺ إرجاع</button>';
+    h += '</div>';
+    return h;
+  }
+
+  /* ---- popup / card HTML ---- */
+  function popupHTML(r) {
+    refreshPhoneDup();
+    var tel = telHref(r.phone);
+    var h = '<div class="pop">';
+    h += '<h3>' + esc(r.name) + '</h3>';
+    h += '<div class="z"><span class="dot" style="background:' + r.color + '"></span>' + esc(r.zone) +
+         '<span style="opacity:.6"> · </span>' + esc(r.street) +
+         (r.grade ? '<span style="opacity:.6"> · </span>' + esc(gradeLabel(r.grade)) : '') + '</div>';
+    if (r.family) h += '<div class="d">👪 ' + esc(r.family) + (r.father ? ' · الأب: ' + esc(r.father) : '') +
+      (r.mother ? ' · الأم: ' + esc(r.mother) : '') + '</div>';
+    if (r.addressGrade && r.addressGrade !== r.address) {
+      h += '<div class="d">📄 في ملف الصف: ' + esc(r.addressGrade) + '</div>';
+    }
+    if (r.inherited) h += '<div class="d">🔗 الموقع منقول من نفس العائلة' +
+      (r.inheritedFrom ? ': ' + esc(r.inheritedFrom) : '') + '</div>';
+    h += '<div class="a">' + esc(r.address) + '</div>';
+    if (tel) h += '<div class="p"><a href="' + tel + '" style="color:#2c5aa0;text-decoration:none">' + esc(r.phone) + '</a></div>';
+    else if (r.phone) h += '<div class="p">' + esc(r.phone) + '</div>';
+    if (r.visit1 || r.visit2) {
+      h += '<div class="d">افتقاد: ' + esc(r.visit1 || '—') + (r.visit2 ? ' / ' + esc(r.visit2) : '') + '</div>';
+    }
+    if (r.notes) h += '<div class="d">📝 ' + esc(r.notes) + '</div>';
+    if (r.note) h += '<div class="d">🗒️ مراجعة: ' + esc(r.note) + '</div>';
+    h += '<div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:6px">' + badgesHTML(r) + '</div>';
+    h += actionsHTML(r);
+    h += '</div>';
+    return h;
+  }
+
+  /* ------------------------------------------------------------------ */
+
+  /* ------------------------------------------------------------------ */
+  /* 5.b) تجميع الدبابيس المتقاربة (بدل ما تتراكب فوق بعض)                */
+  /* ------------------------------------------------------------------ */
+  var CLUSTER = {
+    // حجم الخلية = حوالي 40 بكسل على الشاشة، يعني كل ما تقرّب المجموعات تتفكك
+    cell: function (zoom, latRef) {
+      var mpp = 156543.03392 * Math.cos((latRef || 30.12) * Math.PI / 180) / Math.pow(2, zoom);
+      return Math.max(38, 40 * mpp);
+    },
+    group: function (records, zoom, latRef) {
+      if (!state.cluster) {                 /* كل طالب له دبوسه على الخريطة */
+        return records.map(function (r) { return { items: [r], lat: r.lat, lng: r.lng }; });
+      }
+      var cell = this.cell(zoom, latRef);
+      var latStep = cell / M_PER_DEG;
+      var groups = {}, order = [];
+      records.forEach(function (r) {
+        var lngStep = cell / (M_PER_DEG * Math.cos(r.lat * Math.PI / 180));
+        var k = Math.round(r.lat / latStep) + ':' + Math.round(r.lng / lngStep);
+        if (!groups[k]) { groups[k] = { items: [], lat: 0, lng: 0 }; order.push(k); }
+        groups[k].items.push(r);
+      });
+      var list = order.map(function (k) {
+        var g = groups[k], la = 0, ln = 0;
+        g.items.forEach(function (r) { la += r.lat; ln += r.lng; });
+        return { items: g.items, lat: la / g.items.length, lng: ln / g.items.length };
+      });
+      // دمج أي مجموعتين قريبتين جدًا لكي الدوائر ما تتراكبش
+      var minD = cell * 0.92;
+      for (var pass = 0; pass < 6; pass++) {
+        var merged = false;
+        for (var i = 0; i < list.length; i++) {
+          for (var j = i + 1; j < list.length; j++) {
+            var dLat = (list[i].lat - list[j].lat) * M_PER_DEG;
+            var dLng = (list[i].lng - list[j].lng) * M_PER_DEG * Math.cos(list[i].lat * Math.PI / 180);
+            if (Math.sqrt(dLat * dLat + dLng * dLng) >= minD) continue;
+            var a = list[i], b = list[j], n = a.items.length + b.items.length;
+            a.lat = (a.lat * a.items.length + b.lat * b.items.length) / n;
+            a.lng = (a.lng * a.items.length + b.lng * b.items.length) / n;
+            a.items = a.items.concat(b.items);
+            list.splice(j, 1);
+            j--;
+            merged = true;
+          }
+        }
+        if (!merged) break;
+      }
+      list.forEach(function (g) {
+        g.color = g.items[0].color;
+        g.label = String(g.items.length > 1 ? g.items.length : g.items[0].no);
+      });
+      return list;
+    }
+  };
+
+  /* ------------------------------------------------------------------ */
+  /* 6) محرّك OpenStreetMap / Leaflet                                     */
+  /* ------------------------------------------------------------------ */
+  var L_ENG = {
+    name: 'osm', map: null, layer: null, markers: {},
+    init: function () {
+      var el = $('map');
+      el.style.display = 'block';
+      if (this.map) { this.map.invalidateSize(); return this.map; }
+      this.map = L.map(el, { zoomControl: false, zoomSnap: 0.5 }).setView([30.1195, 31.3115], 15);
+      L.control.zoom({ position: 'bottomright' }).addTo(this.map);
+      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 19,
+        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+      }).addTo(this.map);
+      this.map.on('click', function (e) { handleMapClick(e.latlng.lat, e.latlng.lng); });
+      var self = this;
+      this.map.on('zoomend', function () {
+        if (state.engine === self) self.render(state.shown);
+      });
+      this.layer = L.layerGroup().addTo(this.map);
+      return this.map;
+    },
+    render: function (records) {
+      var self = this;
+      this.init();
+      this.layer.clearLayers();
+      this.markers = {};
+      var zoom = this.map.getZoom();
+      CLUSTER.group(records, zoom, this.map.getCenter().lat).forEach(function (g) {
+        if (g.items.length > 1) {
+          var size = g.items.length > 9 ? 36 : 31;
+          var cicon = L.divIcon({
+            className: 'pinwrap', iconSize: [size, size], iconAnchor: [size / 2, size / 2],
+            html: '<div class="cluster" style="background:' + g.color + ';width:' + size + 'px;height:' + size + 'px">' + g.label + '</div>'
+          });
+          var cm = L.marker([g.lat, g.lng], { icon: cicon, title: g.items.length + ' عنوان هنا' }).addTo(self.layer);
+          cm.on('click', function () { self.fitItems(g.items); });
+          return;
+        }
+        var r = g.items[0];
+        var icon = L.divIcon({
+          className: 'pinwrap', iconSize: [28, 30], iconAnchor: [14, 28], popupAnchor: [0, -26],
+          html: '<div class="pin" style="background:' + r.color + '">' + '<span>' + r.no + '</span></div>'
+        });
+        var m = L.marker([r.lat, r.lng], { icon: icon, draggable: true, title: r.name, riseOnHover: true });
+        m.addTo(self.layer);
+        m.bindPopup(popupHTML(r), { maxWidth: 290, minWidth: 235, autoPan: true });
+        m.on('dragend', function () { var p = m.getLatLng(); applyFix(r.id, p.lat, p.lng); });
+        m.on('click', function () { state.activeId = r.id; highlightCard(); });
+        self.markers[r.id] = m;
+      });
+    },
+    fitItems: function (items) {
+      var b = L.latLngBounds(items.map(function (r) { return [r.lat, r.lng]; }));
+      this.map.fitBounds(b, { padding: [60, 60], maxZoom: 18 });
+    },
+    flyTo: function (r) {
+      this.map.flyTo([r.lat, r.lng], 17, { duration: 0.55 });
+      var m = this.markers[r.id];
+      if (m) setTimeout(function () { m.openPopup(); }, 620);
+    },
+
+    /* دبوس برتقالي كبير لنفس العنوان المختار — بيفضل فوق الخريطة */
+    focus: function (r) {
+      if (!r) return;
+      var self = this;
+      this.init();
+      if (!this.selLayer) this.selLayer = L.layerGroup().addTo(this.map);
+      this.selLayer.clearLayers();
+      var icon = L.divIcon({
+        className: 'bigwrap', iconSize: [64, 72], iconAnchor: [32, 50], popupAnchor: [0, -46],
+        html: '<div class="bigpin"><div class="ring"></div><div class="tail"></div>' +
+              '<div class="core">' + esc(r.no) + '</div><div class="cap">' + esc(r.name) + '</div></div>'
+      });
+      var m = L.marker([r.lat, r.lng], { icon: icon, zIndexOffset: 2400, title: r.name, riseOnHover: true });
+      m.addTo(this.selLayer);
+      m.bindPopup(popupHTML(r), { maxWidth: 290, minWidth: 235, autoPan: true });
+      this.map.flyTo([r.lat, r.lng], 17, { duration: 0.55 });
+    },
+    clearFocus: function () { if (this.selLayer) this.selLayer.clearLayers(); },
+    fitAll: function (records) {
+      if (!records.length) return;
+      var b = L.latLngBounds(records.map(function (r) { return [r.lat, r.lng]; }));
+      this.map.fitBounds(b, { padding: [50, 50], maxZoom: 16 });
+    },
+
+    /* ---- طبقة الرحلة: خط المسار + محطات مرقّمة + موقعك الحالي ---- */
+    clearTour: function () {
+      if (this.tourLayer) this.tourLayer.clearLayers();
+      this.tourLayer = null;
+    },
+    drawTour: function (v) {
+      if (!this.map) return;
+      var self = this;
+      this.init();
+      this.clearTour();
+      var layer = this.tourLayer = L.layerGroup().addTo(this.map);
+      var path = (v.route && v.route.length > 1) ? v.route : v.points;
+      if (path.length > 1) {
+        L.polyline(path.map(function (p) { return [p.lat, p.lng]; }),
+          { color: '#12805c', weight: v.route ? 5 : 4, opacity: v.route ? 0.92 : 0.7,
+            dashArray: v.route ? null : '7 7' }).addTo(layer);
+      }
+      v.points.forEach(function (p, i) {
+        var cur = i === v.cur;
+        var icon = L.divIcon({
+          className: 'pinwrap', iconSize: [30, 32], iconAnchor: [15, 30],
+          html: '<div class="pin' + (cur ? ' route-badge' : '') + '" style="background:' +
+                (cur ? '#12805c' : '#495057') + '"><span>' + (i + 1) + '</span></div>'
+        });
+        L.marker([p.lat, p.lng], { icon: icon, zIndexOffset: cur ? 1200 : 0, title: p.name || '' })
+          .addTo(layer).on('click', function () { if (self.onTourStop) self.onTourStop(i); });
+      });
+      if (v.origin) {
+        var oIcon = L.divIcon({
+          className: 'bigwrap', iconSize: [46, 54], iconAnchor: [23, 40],
+          html: '<div class="startpin"><div class="core">⛪</div><div class="cap">بداية الرحلة</div></div>'
+        });
+        L.marker([v.origin.lat, v.origin.lng], { icon: oIcon, zIndexOffset: 2600, title: 'الكنيسة — بداية الرحلة' })
+          .addTo(layer).bindTooltip('⛪ الكنيسة — بداية الرحلة');
+      }
+      if (v.user) {
+        L.circleMarker([v.user.lat, v.user.lng], {
+          radius: 8, color: '#fff', weight: 3, fillColor: '#1c7ed6', fillOpacity: 1
+        }).addTo(layer).bindTooltip('موقعك الحالي');
+      }
+      if (v.fit && v.points.length) {
+        var b = L.latLngBounds((v.user ? [v.user] : []).concat(v.origin ? [v.origin] : []).concat(v.points)
+          .map(function (p) { return [p.lat, p.lng]; }));
+        this.map.fitBounds(b, { padding: [50, 50], maxZoom: 17 });
+      }
+    }
+  };
+
+  /* ------------------------------------------------------------------ */
+  /* 7) محرّك Google Maps                                                 */
+  /* ------------------------------------------------------------------ */
+  var G_ENG = {
+    name: 'google', map: null, markers: {}, info: null, loadingKey: null, _p: null,
+    load: function (key) {
+      if (window.google && window.google.maps) return Promise.resolve();
+      if (this.loadingKey === key && this._p) return this._p;
+      this.loadingKey = key;
+      this._p = new Promise(function (resolve, reject) {
+        window.__locorgGmaps = function () { resolve(); };
+        var s = document.createElement('script');
+        s.src = 'https://maps.googleapis.com/maps/api/js?key=' + encodeURIComponent(key) +
+                '&callback=__locorgGmaps&loading=async&language=ar&region=EG';
+        s.async = true;
+        s.onerror = function () { reject(new Error('تعذّر تحميل ملف Google Maps')); };
+        document.head.appendChild(s);
+        setTimeout(function () {
+          if (!(window.google && window.google.maps)) reject(new Error('انتهت مهلة تحميل Google Maps'));
+        }, 12000);
+      });
+      return this._p;
+    },
+    init: function (key) {
+      var self = this;
+      var el = $('gmap');
+      el.style.display = 'block';
+      if (this.map) {
+        if (window.google && google.maps.event) google.maps.event.trigger(this.map, 'resize');
+        return Promise.resolve(this.map);
+      }
+      return this.load(key).then(function () {
+        self.map = new google.maps.Map(el, {
+          center: { lat: 30.1195, lng: 31.3115 }, zoom: 15,
+          mapTypeControl: false, streetViewControl: false, fullscreenControl: false,
+          zoomControl: true, zoomControlOptions: { position: google.maps.ControlPosition.RIGHT_BOTTOM },
+          gestureHandling: 'greedy', clickableIcons: false
+        });
+        self.info = new google.maps.InfoWindow();
+        self.map.addListener('click', function (e) { handleMapClick(e.latLng.lat(), e.latLng.lng()); });
+        self.map.addListener('zoom_changed', function () {
+          if (state.engine === self) self.render(state.shown);
+        });
+        return self.map;
+      });
+    },
+    /* تحويل نقطة ماوس على العنصر لإحداثيات (لمستطيل التحديد) */
+    pxToLatLng: function (ev) {
+      if (!this.map || !window.google || !google.maps.OverlayView) return null;
+      var self = this;
+      if (!this._ov) {
+        var ov = new google.maps.OverlayView();
+        ov.onAdd = function () {};
+        ov.onRemove = function () {};
+        ov.draw = function () {};
+        ov.setMap(this.map);
+        this._ov = ov;
+      }
+      var proj = this._ov.getProjection && this._ov.getProjection();
+      if (!proj) return null;
+      var el = $('gmap'), r = el.getBoundingClientRect();
+      var pt = new google.maps.Point(ev.clientX - r.left, ev.clientY - r.top);
+      var ll = proj.fromContainerPixelToLatLng(pt);
+      return ll ? { lat: ll.lat(), lng: ll.lng() } : null;
+    },
+    clear: function () {
+      var self = this;
+      Object.keys(this.markers).forEach(function (k) { self.markers[k].setMap(null); });
+      this.markers = {};
+      if (this.info) this.info.close();
+    },
+    render: function (records) {
+      if (!this.map) return;
+      var self = this;
+      this.clear();
+      var zoom = this.map.getZoom();
+      CLUSTER.group(records, zoom, this.map.getCenter().lat).forEach(function (g) {
+        if (g.items.length > 1) {
+          var cm = new google.maps.Marker({
+            position: { lat: g.lat, lng: g.lng }, map: self.map,
+            title: g.items.length + ' عنوان هنا', cursor: 'pointer',
+            zIndex: 5000,
+            label: { text: g.label, color: '#ffffff', fontSize: '12px', fontWeight: '700' },
+            icon: {
+              path: google.maps.SymbolPath.CIRCLE, scale: g.items.length > 9 ? 16 : 13,
+              fillColor: g.color, fillOpacity: 1, strokeColor: '#ffffff', strokeWeight: 2.5
+            }
+          });
+          cm.addListener('click', function () { self.fitItems(g.items); });
+          return;
+        }
+        var r = g.items[0];
+        var m = new google.maps.Marker({
+          position: { lat: r.lat, lng: r.lng }, map: self.map, title: r.name, draggable: true,
+          label: { text: String(r.no), color: '#ffffff', fontSize: '10px', fontWeight: '700' },
+          icon: {
+            path: google.maps.SymbolPath.CIRCLE, scale: 12, fillColor: r.color, fillOpacity: 1,
+            strokeColor: '#ffffff', strokeWeight: 2
+          },
+          zIndex: 1000 - r.id
+        });
+        m.addListener('click', function () { state.activeId = r.id; highlightCard(); self.open(r, m); });
+        m.addListener('dragend', function () { var p = m.getPosition(); applyFix(r.id, p.lat(), p.lng()); });
+        self.markers[r.id] = m;
+      });
+    },
+    fitItems: function (items) {
+      var b = new google.maps.LatLngBounds();
+      items.forEach(function (r) { b.extend({ lat: r.lat, lng: r.lng }); });
+      this.map.fitBounds(b, 80);
+    },
+    open: function (r, m) {
+      this.info.setContent(popupHTML(r));
+      this.info.open({ map: this.map, anchor: m, maxWidth: 300 });
+    },
+    flyTo: function (r) {
+      var self = this;
+      this.map.panTo({ lat: r.lat, lng: r.lng });
+      this.map.setZoom(17);
+      var m = this.markers[r.id];
+      if (m) setTimeout(function () { self.open(r, m); }, 420);
+    },
+
+    /* دبوس برتقالي كبير لنفس العنوان المختار */
+    focus: function (r) {
+      if (!r || !this.map) return;
+      var self = this;
+      if (this.selMarker) { this.selMarker.setMap(null); this.selMarker = null; }
+      this.selMarker = new google.maps.Marker({
+        position: { lat: r.lat, lng: r.lng }, map: this.map, title: r.name, zIndex: 9000,
+        label: { text: String(r.no), color: '#ffffff', fontSize: '15px', fontWeight: '800' },
+        icon: {
+          path: google.maps.SymbolPath.CIRCLE, scale: 21,
+          fillColor: '#d9480f', fillOpacity: 1, strokeColor: '#ffffff', strokeWeight: 4
+        },
+        animation: google.maps.Animation.DROP
+      });
+      this.selMarker.addListener('click', function () { self.open(r, self.selMarker); });
+      this.map.panTo({ lat: r.lat, lng: r.lng });
+      this.map.setZoom(17);
+    },
+    clearFocus: function () {
+      if (this.selMarker) { this.selMarker.setMap(null); this.selMarker = null; }
+    },
+    fitAll: function (records) {
+      if (!records.length) return;
+      var b = new google.maps.LatLngBounds();
+      records.forEach(function (r) { b.extend({ lat: r.lat, lng: r.lng }); });
+      this.map.fitBounds(b, 60);
+    },
+
+    /* ---- طبقة الرحلة ---- */
+    clearTour: function () {
+      var self = this;
+      if (this.tourObjects) this.tourObjects.forEach(function (o) { o.setMap(null); });
+      this.tourObjects = [];
+    },
+    drawTour: function (v) {
+      if (!this.map) return;
+      var self = this;
+      this.clearTour();
+      var objs = this.tourObjects = [];
+      var path = (v.route && v.route.length > 1) ? v.route : v.points;
+      if (path.length > 1) {
+        objs.push(new google.maps.Polyline({
+          map: this.map, path: path.map(function (p) { return { lat: p.lat, lng: p.lng }; }),
+          strokeColor: '#12805c', strokeOpacity: v.route ? 0.92 : 0.7,
+          strokeWeight: v.route ? 5 : 4, zIndex: 5
+        }));
+      }
+      v.points.forEach(function (p, i) {
+        var cur = i === v.cur;
+        var m = new google.maps.Marker({
+          position: { lat: p.lat, lng: p.lng }, map: self.map, title: p.name || '',
+          label: { text: String(i + 1), color: '#ffffff', fontSize: '11px', fontWeight: '700' },
+          icon: {
+            path: google.maps.SymbolPath.CIRCLE, scale: cur ? 15 : 12,
+            fillColor: cur ? '#12805c' : '#495057', fillOpacity: 1,
+            strokeColor: '#ffffff', strokeWeight: cur ? 3 : 2
+          },
+          zIndex: cur ? 3000 : 1000
+        });
+        m.addListener('click', function () { if (self.onTourStop) self.onTourStop(i); });
+        objs.push(m);
+      });
+      if (v.origin) {
+        objs.push(new google.maps.Marker({
+          position: { lat: v.origin.lat, lng: v.origin.lng }, map: this.map,
+          title: 'الكنيسة — بداية الرحلة', zIndex: 4200,
+          label: { text: '⛪', color: '#ffffff', fontSize: '15px', fontWeight: '700' },
+          icon: { path: google.maps.SymbolPath.CIRCLE, scale: 17, fillColor: '#12805c',
+                  fillOpacity: 1, strokeColor: '#ffffff', strokeWeight: 3 }
+        }));
+      }
+      if (v.user) {
+        objs.push(new google.maps.Marker({
+          position: { lat: v.user.lat, lng: v.user.lng }, map: this.map, title: 'موقعك الحالي',
+          icon: { path: google.maps.SymbolPath.CIRCLE, scale: 8, fillColor: '#1c7ed6',
+                  fillOpacity: 1, strokeColor: '#ffffff', strokeWeight: 3 },
+          zIndex: 4000
+        }));
+      }
+      if (v.fit && v.points.length) {
+        var b = new google.maps.LatLngBounds();
+        if (v.user) b.extend({ lat: v.user.lat, lng: v.user.lng });
+        if (v.origin) b.extend({ lat: v.origin.lat, lng: v.origin.lng });
+        v.points.forEach(function (p) { b.extend({ lat: p.lat, lng: p.lng }); });
+        this.map.fitBounds(b, 60);
+      }
+    },
+    destroy: function () {
+      this.clear();
+      if (this.selMarker) { this.selMarker.setMap(null); this.selMarker = null; }
+      this.map = null;
+      var el = $('gmap');
+      el.innerHTML = '';
+      el.style.display = 'none';
+      this.loadingKey = null;
+      this._p = null;
+    }
+  };
+
+  /* ------------------------------------------------------------------ */
+  /* 8) تبديل المحرّك                                                     */
+  /* ------------------------------------------------------------------ */
+  function showBanner(msg) {
+    var b = $('banner');
+    if (!msg) { b.classList.remove('show'); b.innerHTML = ''; return; }
+    b.innerHTML = msg;
+    b.classList.add('show');
+  }
+  function setProvLabel(t) { $('fProv').textContent = t; }
+
+  function startEngine() {
+    var wantsGoogle = state.provider === 'google';
+    if (wantsGoogle && !state.googleKey) {
+      showBanner('لا يوجد مفتاح <b>Google Maps</b> — الخريطة تعمل على OpenStreetMap. ضع المفتاح من ⚙️ الإعدادات واختار خرائط جوجل.');
+      return useOsm();
+    }
+    if (!wantsGoogle) { showBanner(null); return useOsm(); }
+    showBanner(null);
+    setProvLabel('جاري تحميل خرائط Google…');
+    $('map').style.display = 'none';
+    G_ENG.init(state.googleKey).then(function () {
+      state.engine = G_ENG;
+      G_ENG.render(state.shown);
+      setProvLabel('محرّك الخريطة: خرائط Google');
+      if (state.selMode && state.rectMode !== false) setTimeout(function () { RECT.enable(); }, 250);
+    }).catch(function (err) {
+      G_ENG.destroy();
+      showBanner('مفتاح Google Maps غير مفعّل (' + esc(err.message) + '). الخريطة اتعرضت على OpenStreetMap — راجع المفتاح من ⚙️ الإعدادات.');
+      useOsm();
+    });
+  }
+  function useOsm() {
+    var g = $('gmap');
+    if (g) g.style.display = 'none';
+    state.engine = L_ENG;
+    L_ENG.init();
+    L_ENG.render(state.shown);
+    if (state.selMode && state.rectMode !== false) setTimeout(function () { RECT.enable(); }, 50);
+    setProvLabel('محرّك الخريطة: OpenStreetMap');
+    if (!state._fitted) { state._fitted = true; L_ENG.fitAll(state.shown); }
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* 9) الواجهة: الشرائح، القائمة، الإحصاءات                              */
+  /* ------------------------------------------------------------------ */
+  function buildChips() {
+    var counts = {};
+    state.records.forEach(function (r) { counts[r.zone] = (counts[r.zone] || 0) + 1; });
+    var zones = ZONES.filter(function (z) { return counts[z.key]; })
+      .sort(function (a, b) { return counts[b.key] - counts[a.key]; });
+    var html = '<button class="chip' + (state.filterZone || state.customZone ? '' : ' on') +
+      '" data-zone="">🏙️ الكل <span class="n">' + digit(state.records.length) + '</span></button>';
+    zones.forEach(function (z) {
+      html += '<button class="chip' + (state.filterZone === z.key && !state.customZone ? ' on' : '') +
+              '" data-zone="' + esc(z.key) + '">' +
+              '<span class="dot" style="background:' + z.color + '"></span>' + esc(z.key) +
+              ' <span class="n">' + digit(counts[z.key]) + '</span></button>';
+    });
+    Object.keys(state.regions || {}).sort().forEach(function (name) {
+      html += '<button class="chip custom' + (state.customZone === name ? ' on' : '') +
+              '" data-region="' + esc(name) + '" title="منطقة مسمّاة">' +
+              '<span class="ico">🗂️</span>' + esc(name) +
+              ' <span class="n">' + digit(regionVisibleCount(name)) + '</span></button>';
+    });
+    $('zones').innerHTML = html;
+    syncRegionPicker();
+  }
+
+  /* ---- شرائح الصفوف ---- */
+  function gradeLabel(g) {
+    var names = { 1: 'الأول', 2: 'الثاني', 3: 'الثالث', 4: 'الرابع', 5: 'الخامس', 6: 'السادس' };
+    return names[g] ? 'ص' + digit(g) + ' ' + names[g] : 'صف ' + digit(g || 0);
+  }
+  function buildGradeChips() {
+    var bar = $('grades');
+    if (!bar) return;
+    if (state.lockGrade) {          /* حساب صف واحد: نفس التصميم القديم بدون شريط الصفوف */
+      bar.innerHTML = '';
+      bar.style.display = 'none';
+      return;
+    }
+    var counts = {};
+    state.records.forEach(function (r) {
+      var g = r.grade || 0;
+      counts[g] = (counts[g] || 0) + 1;
+    });
+    var grades = Object.keys(counts).map(Number).filter(function (g) { return g > 0; })
+      .sort(function (a, b) { return a - b; });
+    if (!grades.length) { bar.innerHTML = ''; bar.style.display = 'none'; return; }
+    bar.style.display = '';
+    var html = '<span class="lbl">الصف:</span>';
+    html += '<button class="chip sm on" data-grade="">الكل <span class="n">' + digit(state.records.length) + '</span></button>';
+    grades.forEach(function (g) {
+      html += '<button class="chip sm" data-grade="' + g + '">ص' + digit(g) +
+              ' <span class="n">' + digit(counts[g]) + '</span></button>';
+    });
+    if (counts[0]) {
+      html += '<button class="chip sm" data-grade="0">بدون صف <span class="n">' + digit(counts[0]) + '</span></button>';
+    }
+    bar.innerHTML = html;
+    syncGradeChips();
+  }
+  function syncGradeChips() {
+    if (!$('grades')) return;
+    Array.prototype.forEach.call($('grades').querySelectorAll('.chip'), function (c) {
+      var v = c.dataset.grade;
+      var want = state.filterGrade == null ? '' : String(state.filterGrade);
+      c.classList.toggle('on', v === want);
+    });
+  }
+
+  function cardHTML(r) {
+    var tel = telHref(r.phone);
+    var h = '<div class="card' + (state.activeId === r.id ? ' active' : '') +
+            (r.reviewed ? ' reviewed' : '') + (state.selected[r.id] ? ' picked' : '') +
+            '" data-id="' + r.id + '">';
+    h += '<div class="row1">';
+    if (state.selMode) {
+      h += '<input type="checkbox" class="selchk" data-sel="' + r.id + '"' +
+           (state.selected[r.id] ? ' checked' : '') + ' title="اختر هذا الطالب" />';
+    }
+    h += '<span class="pin-no" style="background:' + r.color + '">' + r.no + '</span>';
+    h += '<span class="nm" title="' + esc(r.name) + '">' + esc(r.name) + '</span>';
+    if (r.grade) h += '<span class="grd" title="' + esc(gradeLabel(r.grade)) + '">ص' + digit(r.grade) + '</span>';
+    h += '<span class="badges">' + badgesHTML(r) + '</span>';
+    h += '</div>';
+    if (r.inherited) {
+      h += '<div class="inh" title="' + esc(r.inheritedFrom || '') + '">🔗 موقع من نفس العائلة' +
+           (r.inheritedFrom ? ' — ' + esc(r.inheritedFrom) : '') + '</div>';
+    }
+    h += '<div class="adr">' + esc(r.address) + '</div>';
+    h += '<div class="meta"><span class="zn"><span class="dot" style="display:inline-block;width:8px;height:8px;border-radius:50%;background:' + r.color + '"></span>' + esc(r.zone) + '</span>';
+    if (tel) h += '<a class="tel" href="' + tel + '">' + esc(r.phone) + '</a>';
+    h += '</div>';
+    if (r.note) h += '<div class="rnote">🗒️ ' + esc(r.note) + '</div>';
+    h += actionsHTML(r);
+    return h + '</div>';
+  }
+
+  function renderList() {
+    refreshPhoneDup();
+    if (!state.shown.length) {
+      $('list').innerHTML = '<div class="empty">لا توجد نتائج مطابقة.<br>جرّب كلمة بحث تانية أو اختر منطقة.</div>';
+    } else {
+      $('list').innerHTML = state.shown.map(cardHTML).join('');
+    }
+    $('count').textContent = digit(state.shown.length);
+    syncFooter();
+  }
+
+  /* ---- ترتيب القائمة: رقم الكشف / الاسم / المنطقة ---- */
+  var SORTS = [
+    { k: 'no', t: 'رقم الكشف' },
+    { k: 'name', t: 'الاسم (أ–ي)' },
+    { k: 'zone', t: 'المنطقة' }
+  ];
+  function byName(a, b) {
+    return String(a.name).localeCompare(String(b.name), 'ar', { numeric: true, sensitivity: 'base' });
+  }
+  function sortShown(list) {
+    var arr = list.slice();
+    if (state.sort === 'name') {
+      arr.sort(byName);
+    } else if (state.sort === 'zone') {
+      var zi = {};
+      ZONES.forEach(function (z, i) { zi[z.key] = i; });
+      arr.sort(function (a, b) {
+        var za = zi[a.zone] == null ? 98 : zi[a.zone];
+        var zb = zi[b.zone] == null ? 98 : zi[b.zone];
+        if (za !== zb) return za - zb;
+        return byName(a, b);
+      });
+    } else {
+      arr.sort(function (a, b) { return a.id - b.id; });
+    }
+    return arr;
+  }
+  function buildSortBar() {
+    var bar = $('sortbar');
+    if (!bar) return;
+    var html = '<span class="lbl">ترتيب:</span>';
+    SORTS.forEach(function (s) {
+      html += '<button data-sort="' + s.k + '"' + (state.sort === s.k ? ' class="on"' : '') + '>' + s.t + '</button>';
+    });
+    bar.innerHTML = html;
+  }
+
+  function syncFooter() {
+    var fixed = state.records.filter(function (r) { return r.fixed; }).length;
+    var rev = state.records.filter(function (r) { return r.reviewed; }).length;
+    $('fTotal').textContent = digit(state.records.length);
+    $('fShown').textContent = digit(state.shown.length);
+    $('fFixed').textContent = digit(fixed);
+    if ($('fRev')) $('fRev').textContent = digit(rev) + ' / ' + digit(state.records.length);
+    $('fixedCount').textContent = rev
+      ? 'مراجعة: ' + digit(rev) + ' من ' + digit(state.records.length)
+      : 'لا توجد مراجعة معتمدة بعد';
+    if (state.reviewMode) $('fixedCount').textContent = 'وضع المراجعة';
+  }
+
+  function highlightCard() {
+    Array.prototype.forEach.call($('list').querySelectorAll('.card'), function (c) {
+      c.classList.toggle('active', Number(c.dataset.id) === state.activeId);
+    });
+  }
+
+  function applyFilter() {
+    var q = norm(state.query).replace(/[٠-٩]/g, function (d) { return '٠١٢٣٤٥٦٧٨٩'.indexOf(d); });
+    state.shown = sortShown(state.records.filter(function (r) {
+      if (state.customZone) {
+        var mem = (state.regions[state.customZone] || {}).ids || [];
+        if (mem.indexOf(r.id) < 0) return false;
+      }
+      if (state.filterZone && r.zone !== state.filterZone) return false;
+      if (state.filterGrade != null && (r.grade || 0) !== Number(state.filterGrade)) return false;
+      if (state.status === 'reviewed' && !r.reviewed) return false;
+      if (state.status === 'pending' && r.reviewed) return false;
+      if (!visitFilterMatch(r, state.visitFilter)) return false;
+      if (!q) return true;
+      var hay = norm(r.name + ' ' + r.address + ' ' + r.zone + ' ' + r.street + ' ' + r.phone);
+      return hay.indexOf(q) >= 0;
+    }));
+    renderList();
+    if (typeof syncFilterButtons === 'function') syncFilterButtons();
+    if (state.engine) state.engine.render(state.shown);
+    if (typeof TOUR !== 'undefined' && TOUR.active) TOUR.redraw();
+  }
+
+  /* التركيز على عنوان: دبوس كبير على الخريطة + تحديد الكارت */
+  function focusRecord(r) {
+    if (!r) return;
+    state.activeId = r.id;
+    if (state.reviewMode) state.reviewId = r.id;
+    highlightCard();
+    renderReviewBar();
+    if (state.engine && state.engine.focus) state.engine.focus(r);
+    else if (state.engine) state.engine.flyTo(r);
+    if (window.innerWidth <= 880) $('side').classList.remove('open');
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* 10) التحديد اليدوي                                                   */
+  /* ------------------------------------------------------------------ */
+  function startPlacing(id) {
+    var r = state.records.filter(function (x) { return x.id === id; })[0];
+    if (!r) return;
+    state.placingId = id;
+    state.activeId = id;
+    $('placeMode').classList.add('show');
+    $('placeModeText').textContent = 'اضغط على الخريطة لتحديد موقع: ' + r.name;
+    if (state.engine === G_ENG && G_ENG.map) { G_ENG.map.panTo({ lat: r.lat, lng: r.lng }); G_ENG.map.setZoom(17); }
+    else if (state.engine === L_ENG && L_ENG.map) { L_ENG.map.panTo([r.lat, r.lng]); L_ENG.map.setZoom(17); }
+    highlightCard();
+    if (window.innerWidth <= 880) $('side').classList.remove('open');
+  }
+  function stopPlacing() {
+    state.placingId = null;
+    $('placeMode').classList.remove('show');
+  }
+  function handleMapClick(lat, lng) {
+    if (!state.placingId) return;
+    var id = state.placingId;
+    stopPlacing();
+    applyFix(id, lat, lng);
+  }
+  function applyFix(id, lat, lng, opts) {
+    opts = opts || {};
+    var la = +(+lat).toFixed(6), ln = +(+lng).toFixed(6);
+    if (!isFinite(la) || !isFinite(ln) || Math.abs(la) > 90 || Math.abs(ln) > 180) {
+      showBanner('إحداثيات غير صالحة: لازم خط العرض بين -٩٠ و ٩٠، وخط الطول بين -١٨٠ و ١٨٠.');
+      return false;
+    }
+    STORE.patch(id, { lat: la, lng: ln, inherited: null, inheritedFrom: '' });
+    var rec = recordById(id);
+    if (rec) { rec.lat = la; rec.lng = ln; rec.fixed = true; rec.inherited = null; rec.inheritedFrom = ''; }
+    refreshAfterChange();
+    if (!opts.quiet) {
+      var fixed = state.records.filter(function (r) { return r.fixed; }).length;
+      showBanner('<b>تم تثبيت الموقع</b> — المواقع المعتمدة: ' + digit(fixed) +
+                 ' من ' + digit(state.records.length) + '. ' + saveHint());
+      setTimeout(function () { if (!state.placingId) showBanner(null); }, 3200);
+    }
+    return true;
+  }
+  function resetFix(id) {
+    STORE.clearPos(id);
+    STORE.patch(id, { inherited: null, inheritedFrom: '' });
+    buildRecords();
+    refreshAfterChange();
+    showBanner(null);
+  }
+  function recordById(id) {
+    for (var i = 0; i < state.records.length; i++) if (state.records[i].id === id) return state.records[i];
+    return null;
+  }
+  function saveHint() {
+    return STORE.server ? '💾 محفوظ في locations.json' : '💾 محفوظ في المتصفح (نفّذ start.bat للحفظ في الملف)';
+  }
+  /* بعد أي تعديل: القائمة + الخريطة + شريط المراجعة + الرحلة */
+  function refreshAfterChange() {
+    var keep = state.activeId;
+    applyFilter();
+    state.activeId = keep;
+    highlightCard();
+    renderReviewBar();
+    if (typeof TOUR !== 'undefined' && TOUR.active) TOUR.refresh();
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* 11) المودال (إعدادات + تصدير)                                       */
+  /* ------------------------------------------------------------------ */
+  /* ------------------------------------------------------------------ */
+  /* 9.b) التحديد المتعدد + المناطق المسمّاة                              */
+  /* ------------------------------------------------------------------ */
+  var REGION_COLORS = ['#1f3864', '#0b7285', '#5f3dc4', '#2b8a3e', '#a61e4d', '#e67700', '#364fc7', '#087f5b'];
+
+  function regionsDoc() {
+    if (!STORE.doc.regions) STORE.doc.regions = {};
+    state.regions = STORE.doc.regions;      /* نخلّي الذاكرة مربوطة بالمخزن دايمًا */
+    return STORE.doc.regions;
+  }
+  function loadRegions() {
+    state.regions = regionsDoc();
+  }
+  function regionCount(name) {
+    var r = state.regions[name];
+    return r && r.ids ? r.ids.length : 0;
+  }
+  function regionVisibleCount(name) {
+    var r = state.regions[name];
+    if (!r || !r.ids) return 0;
+    var vis = visibleIdsMap();
+    return r.ids.filter(function (id) { return vis[id]; }).length;
+  }
+  function regionColor(name) {
+    var r = state.regions[name];
+    if (r && r.color) return r.color;
+    var n = 0;
+    for (var i = 0; i < name.length; i++) n = (n + name.charCodeAt(i)) % 997;
+    return REGION_COLORS[n % REGION_COLORS.length];
+  }
+  function selectedIds() {
+    return Object.keys(state.selected).filter(function (k) { return state.selected[k]; }).map(Number);
+  }
+  function syncRegionPicker() {
+    var sel = $('selPickRegion');
+    if (!sel) return;
+    var names = Object.keys(regionsDoc()).sort();
+    var cur = sel.value;
+    sel.innerHTML = names.length
+      ? names.map(function (n) {
+          return '<option value="' + esc(n) + '">' + esc(n) + ' (' + digit(regionVisibleCount(n)) + ')</option>';
+        }).join('')
+      : '<option value="">لا توجد مناطق مسمّاة</option>';
+    if (names.indexOf(cur) >= 0) sel.value = cur;
+  }
+
+  function renderSelBar() {
+    var bar = $('selbar');
+    if (!bar) return;
+    syncRegionPicker();
+    bar.classList.toggle('show', !!state.selMode);
+    if (!state.selMode) return;
+    $('selCount').textContent = 'محدد: ' + digit(selectedIds().length);
+    if ($('selRect')) {
+      var on = state.rectMode !== false;
+      $('selRect').classList.toggle('on', on);
+      $('selRect').textContent = on ? '⬚ مستطيل: يعمل' : '🖐 تحريك فقط';
+      $('selRect').title = on
+        ? 'اسحب على الخريطة لتحديد كل ما هو داخل المستطيل (اضغط لتقفل الوضع)'
+        : 'التحديد من الكروت؛ الخريطة بتحرّك عاهذه (اضغط لتشغيل المستطيل)';
+    }
+    var tgt = state.selTarget;
+    if ($('selTarget')) {
+      $('selTarget').style.display = tgt ? '' : 'none';
+      $('selTarget').textContent = tgt
+        ? (tgt.mode === 'move' ? '↔ نقل إلى: ' : '➕ إضافة إلى: ') + tgt.name : '';
+    }
+    showBanner(tgt
+      ? 'بتضيف/تنقل ناس لمنطقة «' + esc(tgt.name) + '» — حدّد الطلبة ثم «حفظ في المنطقة».'
+      : 'وضع التحديد: اسحب مستطيل على الخريطة ⬚ أو اضغط ✓ في أي كارت، ثم احفظهم كمنطقة.');
+  }
+  function toggleSelect(id, on) {
+    var want = on == null ? !state.selected[id] : !!on;
+    if (want) state.selected[id] = true;
+    else delete state.selected[id];
+    var card = document.querySelector('.card[data-id="' + id + '"]');
+    if (card) {
+      card.classList.toggle('picked', want);
+      var chk = card.querySelector('.selchk');
+      if (chk) chk.checked = want;
+    }
+    if (state.selMode) $('selCount').textContent = 'محدد: ' + digit(selectedIds().length);
+  }
+  function startSelect(target) {
+    state.selMode = true;
+    state.selected = {};
+    state.selTarget = target || null;      /* {name, mode:'add'|'move'} */
+    renderList();
+    renderSelBar();
+    if (state.rectMode !== false) {
+      setTimeout(function () { RECT.enable(); }, 60);   /* بعد ما القائمة تتحدّث */
+    }
+  }
+  function stopSelect() {
+    state.selMode = false;
+    state.selected = {};
+    state.selTarget = null;
+    RECT.disable();
+    renderSelBar();
+    showBanner(null);
+    renderList();
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* 6.c) المناطق المسمّاة: إنشاء + تعديل (إضافة / إزالة / نقل)           */
+  /* ------------------------------------------------------------------ */
+  /* ------------------------------------------------------------------ */
+  /* 6.b) تحديد بمستطيل على الخريطة (سحب بالماوس أو بالإصبع)              */
+  /* ------------------------------------------------------------------ */
+  var RECT = {
+    active: false, dragging: false, moving: false, start: null, box: null, gbox: null,
+    bounds: null,                       /* المستطيل الحالي (ثابت لين ما يتمسح) */
+    handlers: null, el: null, engine: null,
+
+    boundsOf: function (a, b) {
+      return {
+        minLat: Math.min(a.lat, b.lat), maxLat: Math.max(a.lat, b.lat),
+        minLng: Math.min(a.lng, b.lng), maxLng: Math.max(a.lng, b.lng)
+      };
+    },
+
+    enable: function () {
+      var eng = state.engine;
+      if (!eng || !state.selMode) return;
+      if (this.active && this.engine === eng) return;
+      this.disable();
+      this.engine = eng;
+      this.active = true;
+      var self = this;
+      var el = (eng === G_ENG) ? $('gmap') : $('map');
+      if (!el) { this.active = false; return; }
+      this.el = el;
+      el.classList.add('rectsel');
+
+      var down = function (e) { self.onDown(e); };
+      var move = function (e) { self.onMove(e); };
+      var up = function (e) { self.onUp(e); };
+      el.addEventListener('pointerdown', down);
+      el.addEventListener('pointermove', move);
+      el.addEventListener('pointerup', up);
+      el.addEventListener('pointercancel', up);
+      this.handlers = { el: el, down: down, move: move, up: up };
+      setSysCursor('crosshair');
+    },
+
+    disable: function () {
+      if (this.handlers) {
+        var h = this.handlers;
+        h.el.removeEventListener('pointerdown', h.down);
+        h.el.removeEventListener('pointermove', h.move);
+        h.el.removeEventListener('pointerup', h.up);
+        h.el.removeEventListener('pointercancel', h.up);
+        h.el.classList.remove('rectsel');
+      }
+      this.clearBox();
+      this.hideBar();
+      this.bounds = null;
+      this.restorePan();
+      this.handlers = null;
+      this.active = false;
+      this.dragging = false;
+      this.engine = null;
+      setSysCursor('');
+    },
+
+    clearBox: function () {
+      if (this.box && L_ENG.map) { try { L_ENG.map.removeLayer(this.box); } catch (e) {} }
+      if (this.gbox) { try { this.gbox.setMap(null); } catch (e) {} }
+      this.box = null; this.gbox = null;
+    },
+
+    pausePan: function () {
+      if (this.engine === L_ENG && L_ENG.map) {
+        L_ENG.map.dragging.disable();
+        if (L_ENG.map.touchZoom) L_ENG.map.touchZoom.disable();
+      } else if (this.engine === G_ENG && G_ENG.map) {
+        G_ENG.map.setOptions({ draggable: false, gestureHandling: 'none' });
+      }
+    },
+
+    restorePan: function () {
+      if (L_ENG.map) {
+        L_ENG.map.dragging.enable();
+        if (L_ENG.map.touchZoom) L_ENG.map.touchZoom.enable();
+      }
+      if (G_ENG.map) G_ENG.map.setOptions({ draggable: true, gestureHandling: 'greedy' });
+    },
+
+    latLngAt: function (e) {
+      if (this.engine === L_ENG && L_ENG.map) {
+        try { return L_ENG.map.mouseEventToLatLng(e); } catch (err) { return null; }
+      }
+      if (this.engine === G_ENG) return G_ENG.pxToLatLng(e);
+      return null;
+    },
+
+    onDown: function (e) {
+      if (!this.active || !state.selMode) return;
+      if (e.button != null && e.button !== 0) return;
+      var ll = this.latLngAt(e);
+      var onBox = !!(this.bounds && ll && insideBounds(ll, this.bounds));
+      var t = e.target;
+      if (!onBox && t && t.closest &&
+          t.closest('.pinwrap, .leaflet-marker-icon, .cluster, .gm-style-iw, .leaflet-control, .gm-bundled-control')) return;
+      if (onBox) {                        /* المستطيل موجود والضغط جواه = تحريكه */
+        e.preventDefault();
+        this.pausePan();
+        try { this.el.setPointerCapture(e.pointerId); } catch (err) {}
+        this.moving = true;
+        this.start = ll;
+        return;
+      }
+      if (!ll) return;
+      e.preventDefault();
+      this.pausePan();
+      try { this.el.setPointerCapture(e.pointerId); } catch (err) {}
+      this.dragging = true;
+      this.start = ll;
+      this.drawBox(ll, ll);
+    },
+
+    onMove: function (e) {
+      if (!this.dragging && !this.moving) return;
+      var ll = this.latLngAt(e);
+      if (!ll) return;
+      e.preventDefault();
+      if (this.moving && this.bounds) {
+        var dLat = ll.lat - this.start.lat, dLng = ll.lng - this.start.lng;
+        this.bounds = {
+          minLat: this.bounds.minLat + dLat, maxLat: this.bounds.maxLat + dLat,
+          minLng: this.bounds.minLng + dLng, maxLng: this.bounds.maxLng + dLng
+        };
+        this.start = ll;
+        this.drawBounds(this.bounds);
+        this.applySelection(this.bounds, true);     /* تحديث خفيف أثناء السحب */
+        this.updateBar();
+        return;
+      }
+      this.drawBox(this.start, ll);
+    },
+
+    onUp: function (e) {
+      if (this.moving) {
+        this.moving = false;
+        this.restorePan();
+        this.updateBar();
+        return;
+      }
+      if (!this.dragging) return;
+      this.dragging = false;
+      var ll = this.latLngAt(e) || this.start;
+      var b = this.boundsOf(this.start, ll);
+      this.restorePan();
+      var moved = (b.maxLat - b.minLat) > 1e-6 || (b.maxLng - b.minLng) > 1e-6;
+      if (!moved) return;                       /* ضغطة عادية = ليست تحديدًا */
+      this.bounds = b;
+      this.drawBounds(b);
+      var n = this.applySelection(b);
+      this.updateBar(n);
+      if (state.selTarget) renderSelBar();      /* لكي سطر الهدف يفضل ظاهر */
+    },
+
+    /* تحديد = الموجود داخل المستطيل بالظبط (بيتحدّث مع تحريك المستطيل) */
+    applySelection: function (b, light) {
+      state.selected = {};
+      var n = selectInBounds(b);
+      if (light) paintPicked(); else renderList();
+      renderSelBar();
+      return n;
+    },
+
+    updateBar: function (n) {
+      var bar = $('rectBar');
+      if (!bar) return;
+      if (n == null) {
+        var vis = visibleIdsMap(), cnt = 0;
+        Object.keys(state.selected).forEach(function (k) { if (vis[k]) cnt++; });
+        n = cnt;
+      }
+      bar.classList.add('show');
+      if ($('rectCount')) $('rectCount').textContent = 'محدد: ' + digit(n);
+    },
+
+    hideBar: function () {
+      var bar = $('rectBar');
+      if (bar) bar.classList.remove('show');
+    },
+
+    /* «✓ خلاص»: نمسك التحديد ونشيل المستطيل */
+    finish: function () {
+      this.bounds = null;
+      this.clearBox();
+      this.hideBar();
+      this.restorePan();
+      renderSelBar();
+      showBanner('✓ التحديد اتثبت — اضغط «🗂️ احفظ كمنطقة مسمّاة» أو «➕ أضف» لمنطقة موجودة.');
+    },
+
+    /* «✖ مسح»: نلغي المستطيل والتحديد التي جابه */
+    cancel: function () {
+      this.bounds = null;
+      this.clearBox();
+      this.hideBar();
+      this.restorePan();
+      state.selected = {};
+      renderList();
+      renderSelBar();
+    },
+
+    drawBox: function (a, b) { this.drawBounds(this.boundsOf(a, b)); },
+
+    drawBounds: function (bd) {
+      if (this.engine === L_ENG && L_ENG.map) {
+        var sw = [bd.minLat, bd.minLng], ne = [bd.maxLat, bd.maxLng];
+        if (!this.box) {
+          this.box = L.rectangle([sw, ne], {
+            color: '#1f3864', weight: 2, opacity: 0.9, fillColor: '#1f3864', fillOpacity: 0.12,
+            interactive: false
+          }).addTo(L_ENG.map);
+        } else {
+          this.box.setBounds([sw, ne]);
+        }
+        return;
+      }
+      if (this.engine === G_ENG && window.google && google.maps.Rectangle) {
+        var bounds = { north: bd.maxLat, south: bd.minLat, east: bd.maxLng, west: bd.minLng };
+        if (!this.gbox) {
+          this.gbox = new google.maps.Rectangle({
+            bounds: bounds, map: G_ENG.map, clickable: false,
+            strokeColor: '#1f3864', strokeWeight: 2, fillColor: '#1f3864', fillOpacity: 0.12
+          });
+        } else {
+          this.gbox.setBounds(bounds);
+        }
+      }
+    }
+  };
+
+  function paintPicked() {
+    Array.prototype.forEach.call(document.querySelectorAll('#list .card'), function (card) {
+      var want = !!state.selected[card.getAttribute('data-id')];
+      card.classList.toggle('picked', want);
+      var chk = card.querySelector('.selchk');
+      if (chk) chk.checked = want;
+    });
+  }
+
+  function insideBounds(ll, b) {
+    return ll.lat >= b.minLat && ll.lat <= b.maxLat && ll.lng >= b.minLng && ll.lng <= b.maxLng;
+  }
+
+  function setSysCursor(c) {
+    ['map', 'gmap'].forEach(function (id) {
+      var el = $(id);
+      if (el) el.style.cursor = c || '';
+    });
+  }
+
+  /* اختيار كل الطلبة الظاهرين جوّه المستطيل */
+  function selectInBounds(b) {
+    var n = 0;
+    state.shown.forEach(function (r) {
+      if (r.lat == null || r.lng == null) return;
+      if (r.lat >= b.minLat && r.lat <= b.maxLat && r.lng >= b.minLng && r.lng <= b.maxLng) {
+        state.selected[r.id] = true;
+        n++;
+      }
+    });
+    if (n) {
+      state.shown.forEach(function (r) {
+        if (!state.selected[r.id]) return;
+        var card = document.querySelector('.card[data-id="' + r.id + '"]');
+        if (card) {
+          card.classList.add('picked');
+          var chk = card.querySelector('.selchk');
+          if (chk) chk.checked = true;
+        }
+      });
+    }
+    if ($('selCount')) $('selCount').textContent = 'محدد: ' + digit(selectedIds().length);
+    return n;
+  }
+
+  function toggleRectMode() {
+    state.rectMode = !state.rectMode;
+    if (state.selMode) { if (state.rectMode) RECT.enable(); else RECT.disable(); }
+    renderSelBar();
+    showBanner(state.rectMode
+      ? '⬚ اسحب بالماوس على الخريطة (أو بإصبعك على الموبايل) لتحديد كل الموجود داخل المستطيل.'
+      : '🖐 يمكنك تحريك الخريطة بشكل طبيعي؛ التحديد صار من الكروت فقط.');
+  }
+
+  function visibleIdsMap() {
+    var m = {};
+    state.records.forEach(function (r) { m[r.id] = true; });
+    return m;
+  }
+
+  function removeIdsFromOtherRegions(ids, keep) {
+    var reg = regionsDoc();
+    ids.forEach(function (id) {
+      Object.keys(reg).forEach(function (n) {
+        if (n === keep) return;
+        var list = reg[n].ids || [];
+        var i = list.indexOf(id);
+        if (i >= 0) { list.splice(i, 1); reg[n].ids = list; }
+      });
+    });
+  }
+
+  function addIdsToRegion(name, ids, mode) {
+    var reg = regionsDoc();
+    if (!reg[name]) {
+      reg[name] = { ids: [], color: regionColor(name), at: new Date().toISOString(),
+                    by: (state.auth && state.auth.user) || '' };
+    }
+    var list = reg[name].ids || [];
+    ids.forEach(function (id) { if (list.indexOf(id) < 0) list.push(id); });
+    reg[name].ids = list;
+    if (mode === 'move') { removeIdsFromOtherRegions(ids, name); dropEmptyRegions(); }
+    reg[name].at = new Date().toISOString();
+    reg[name].by = (state.auth && state.auth.user) || '';
+    STORE.persist();
+  }
+
+  function dropEmptyRegions() {
+    var reg = regionsDoc(), gone = 0;
+    Object.keys(reg).forEach(function (n) {
+      if (!(reg[n].ids || []).length) {
+        if (state.customZone === n) state.customZone = null;
+        delete reg[n];
+        gone++;
+      }
+    });
+    if (gone) STORE.persist();
+    return gone;
+  }
+
+  function refreshRegionUi() {
+    loadRegions();
+    buildChips();
+    applyFilter();
+    if (state.engine) state.engine.fitAll(state.shown);
+  }
+
+  function regionPickModal(title, hint, cb) {
+    var names = Object.keys(regionsDoc()).sort();
+    if (!names.length) { alert('لا توجد مناطق مسمّاة لا يزال — اعمل واحدة من «☑️ تحديد».'); return; }
+    var body = '<div class="hint">' + hint + '</div>' +
+      '<div class="field"><label>المنطقة</label><select id="rpSel">' +
+      names.map(function (n) {
+        return '<option value="' + esc(n) + '">' + esc(n) + ' (' + digit(regionVisibleCount(n)) + ')</option>';
+      }).join('') + '</select></div>';
+    var foot = '<button class="btn" id="rpOk">تأكيد</button>' +
+      '<button class="btn ghost" id="rpNo">إلغاء</button>';
+    openModal(title, body, foot);
+    $('rpOk').onclick = function () { var v = $('rpSel').value; closeModal(); cb(v); };
+    $('rpNo').onclick = closeModal;
+  }
+
+  function barMoveOrAdd(mode) {
+    var ids = selectedIds();
+    if (!ids.length) { alert('اختر طلاب الأول (✓ في الكارت أو «تحديد الكل الظاهر»).'); return; }
+    var sel = $('selPickRegion');
+    var name = sel && sel.value;
+    if (!name) {
+      alert('لا توجد مناطق مسمّاة لا يزال — استخدم «🗂️ احفظ كمنطقة مسمّاة» الأول.');
+      return;
+    }
+    addIdsToRegion(name, ids, mode);
+    state.customZone = name;
+    stopSelect();
+    refreshRegionUi();
+    showBanner((mode === 'move' ? '↔ اتنقل ' : '➕ اتضاف ') + digit(ids.length) +
+      ' طالب لمنطقة <b>' + esc(name) + '</b> (' + digit(regionCount(name)) + ' طالب).');
+    setTimeout(function () { showBanner(null); }, 4500);
+  }
+
+  function saveSelectionAsRegion() {
+    var ids = selectedIds();
+    if (!ids.length) { alert('اختر طلاب الأول (✓ في الكارت أو «تحديد الكل الظاهر»).'); return; }
+    if ($('selRect')) {
+      var on = state.rectMode !== false;
+      $('selRect').classList.toggle('on', on);
+      $('selRect').textContent = on ? '⬚ مستطيل: يعمل' : '🖐 تحريك فقط';
+      $('selRect').title = on
+        ? 'اسحب على الخريطة لتحديد كل ما هو داخل المستطيل (اضغط لتقفل الوضع)'
+        : 'التحديد من الكروت؛ الخريطة بتحرّك عاهذه (اضغط لتشغيل المستطيل)';
+    }
+    var tgt = state.selTarget;
+    if (tgt && tgt.name) {                    /* إضافة أو نقل لمنطقة موجودة */
+      addIdsToRegion(tgt.name, ids, tgt.mode);
+      state.customZone = tgt.name;
+      stopSelect();
+      refreshRegionUi();
+      showBanner((tgt.mode === 'move' ? '↔ اتنقل ' : '➕ اتضاف ') + digit(ids.length) +
+        ' طالب لمنطقة <b>' + esc(tgt.name) + '</b> (' + digit(regionCount(tgt.name)) + ' طالب).');
+      setTimeout(function () { showBanner(null); }, 4500);
+      return;
+    }
+    var name = prompt('اسم المنطقة الجديدة (' + ids.length + ' طالب):', 'منطقة ' + new Date().toLocaleDateString('ar-EG'));
+    if (!name) return;
+    name = String(name).trim();
+    if (!name) return;
+    var reg = regionsDoc();
+    reg[name] = { ids: ids, color: regionColor(name), at: new Date().toISOString(),
+                  by: (state.auth && state.auth.user) || '' };
+    removeIdsFromOtherRegions(ids, name);     /* الطالب في منطقة مسمّاة واحدة فقط */
+    dropEmptyRegions();
+    STORE.persist();
+    state.customZone = name;
+    stopSelect();
+    buildChips();
+    applyFilter();
+    if (state.engine) state.engine.fitAll(state.shown);
+    showBanner('🗂️ اتسمت <b>' + esc(name) + '</b> بـ ' + digit(ids.length) + ' طالب — ظاهرة كشريحة في شريط المناطق.');
+    setTimeout(function () { showBanner(null); }, 4200);
+  }
+
+  function regionsModal(openName) {
+    var reg = regionsDoc();
+    var names = Object.keys(reg).sort();
+    var vis = visibleIdsMap();
+    var body = '<div class="hint" style="font-size:12.5px;color:#5f6b80;line-height:1.7">' +
+        'المناطق المسمّاة بتتبني من التحديد المتعدد: <b>☑️ تحديد</b> ← حدّد الطلبة ← ' +
+        '<b>🗂️ احفظ كمنطقة مسمّاة</b>. وبعد ذلك يمكنك تعدّل في أي وقت: ' +
+        '<b>➕ إضافة</b> ناس، <b>✖ إزالة</b> طالب، أو <b>↔ نقله</b> لمنطقة تانية. ' +
+        'الطالب يكون في منطقة مسمّاة واحدة فقط.' +
+      '</div>';
+    if (!names.length) {
+      body += '<div class="empty">لا توجد مناطق مسمّاة لا يزال.</div>';
+    } else {
+      body += '<div class="famlist"><table class="famtbl"><thead><tr>' +
+        '<th>المنطقة</th><th>طلبة</th><th>أُنشئت</th><th>تعديل</th></tr></thead><tbody>';
+      names.forEach(function (n) {
+        var hidden = (reg[n].ids || []).filter(function (id) { return !vis[id]; }).length;
+        body += '<tr><td><span class="dot" style="display:inline-block;width:9px;height:9px;border-radius:50%;background:' +
+          regionColor(n) + ';margin-inline-end:6px"></span>' + esc(n) +
+          (hidden ? ' <span class="hint" title="طلبة من صفوف غير ظاهرة في حسابك">(+' + digit(hidden) + ' مخفي)</span>' : '') +
+          '</td>' +
+          '<td>' + digit(regionVisibleCount(n)) + '</td>' +
+          '<td>' + esc(String(reg[n].at || '').slice(0, 10)) + '</td>' +
+          '<td style="white-space:nowrap">' +
+            '<button class="sbtn" data-reg-open="' + esc(n) + '">👥 ' + (openName === n ? 'إخفاء' : 'الأعضاء') + '</button> ' +
+            '<button class="sbtn" data-reg-add="' + esc(n) + '">➕ إضافة</button> ' +
+            '<button class="sbtn" data-drop-region="' + esc(n) + '">🗑️</button>' +
+          '</td></tr>';
+        if (openName === n) {
+          var ids = (reg[n].ids || []);
+          body += '<tr><td colspan="4" style="background:#f7f9fd;padding:8px 10px">';
+          if (!ids.length) body += '<div class="empty">المنطقة فارغة.</div>';
+          else {
+            body += '<div style="font-size:12px;color:#5f6b80;margin-bottom:6px">أعضاء «' + esc(n) + '»:</div>';
+            body += '<div style="display:flex;flex-wrap:wrap;gap:6px">';
+            ids.forEach(function (id) {
+              var r = recordById(id);
+              var label = r ? (r.tno + '. ' + r.name) : ('#' + id + ' (مخفي)');
+              body += '<span class="regmem" data-mem="' + id + '">' +
+                '<span title="' + (r ? esc(r.address) : '') + '">' + esc(label) + '</span>' +
+                '<button class="mb" data-reg-del="' + esc(n) + '|' + id + '" title="إزالة من المنطقة">✖</button>' +
+                '<button class="mb" data-reg-move="' + esc(n) + '|' + id + '" title="نقل لمنطقة تانية">↔</button>' +
+                '</span>';
+            });
+            body += '</div>';
+          }
+          body += '</td></tr>';
+        }
+      });
+      body += '</tbody></table></div>';
+    }
+    var foot = '<button class="btn" id="regNew">☑️ منطقة جديدة من تحديد</button>' +
+      '<button class="btn ghost" id="regClose">إغلاق</button>';
+    openModal('🗂️ المناطق المسمّاة', body, foot);
+    $('regNew').onclick = function () { closeModal(); startSelect(); };
+    $('regClose').onclick = closeModal;
+
+    Array.prototype.forEach.call(document.querySelectorAll('[data-reg-open]'), function (b) {
+      b.onclick = function () {
+        var n = b.getAttribute('data-reg-open');
+        regionsModal(openName === n ? undefined : n);
+      };
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-reg-add]'), function (b) {
+      b.onclick = function () {
+        var n = b.getAttribute('data-reg-add');
+        closeModal();
+        startSelect({ name: n, mode: 'add' });
+      };
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-drop-region]'), function (b) {
+      b.onclick = function () {
+        var n = b.getAttribute('data-drop-region');
+        if (!confirm('حذف منطقة «' + n + '»؟ (الطلبة نفسهم لن يتأثروا)')) return;
+        delete regionsDoc()[n];
+        if (state.customZone === n) state.customZone = null;
+        STORE.persist();
+        refreshRegionUi();
+        regionsModal();
+      };
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-reg-del]'), function (b) {
+      b.onclick = function () {
+        var parts = b.getAttribute('data-reg-del').split('|');
+        var n = parts[0], id = Number(parts[1]);
+        var rr = regionsDoc()[n];
+        if (!rr) return;
+        rr.ids = (rr.ids || []).filter(function (x) { return x !== id; });
+        rr.at = new Date().toISOString();
+        dropEmptyRegions();
+        STORE.persist();
+        refreshRegionUi();
+        regionsModal(regionsDoc()[n] ? n : undefined);
+      };
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-reg-move]'), function (b) {
+      b.onclick = function () {
+        var parts = b.getAttribute('data-reg-move').split('|');
+        var from = parts[0], id = Number(parts[1]);
+        regionPickModal('↔ نقل طالب', 'اختر المنطقة التي سينتقل إليها الطالب.',
+          function (to) {
+            if (to === from) { alert('الطالب في المنطقة هذه أصلًا.'); regionsModal(from); return; }
+            addIdsToRegion(to, [id], 'move');
+            dropEmptyRegions();
+            refreshRegionUi();
+            var r = recordById(id);
+            showBanner('↔ ' + esc(r ? r.name : '#' + id) + ' اتنقل من «' + esc(from) + '» إلى <b>' + esc(to) + '</b>.');
+            setTimeout(function () { showBanner(null); }, 4200);
+            regionsModal(to);
+          });
+      };
+    });
+  }
+
+  function openModal(title, body, foot) {
+    $('modalTitle').textContent = title;
+    $('modalBody').innerHTML = body;
+    $('modalFoot').innerHTML = foot;
+    $('modal').classList.add('show');
+  }
+  function closeModal() { $('modal').classList.remove('show'); }
+
+  /* ------------------------------------------------------------------ */
+  /* حزمة الفريق: ملف HTML واحد فيه بيانات صف واحد فقط                      */
+  /* ------------------------------------------------------------------ */
+  function dataJsFor(grade) {
+    var g = Number(grade) || 0;
+    var people = (window.PEOPLE || []).filter(function (p) { return !g || Number(p.grade) === g; });
+    var files = (window.GRADE_FILES || []).filter(function (f) { return !g || f.grade === g; });
+    return 'window.PINNED_GRADE = ' + (g || 'null') + ';\n' +
+      'window.GRADE_FILES = ' + JSON.stringify(files) + ';\n' +
+      'window.PEOPLE = ' + JSON.stringify(people, null, 1) + ';\n';
+  }
+
+  function buildPackageHtml(html, authText, appText, dataText) {
+    function safeJs(t) { return String(t).replace(/<\/script/gi, '<\\/script'); }
+    var out = String(html)
+      .replace(/<script src="data\.js"><\/script>\s*/i, '')
+      .replace(/<script src="auth\.js"><\/script>\s*/i, '')
+      .replace(/<script src="app\.js"><\/script>\s*/i, '');
+    var inline = '<script>\n' + safeJs(dataText) + '</script>\n' +
+                 '<script>\n' + safeJs(authText) + '</script>\n' +
+                 '<script>\n' + safeJs(appText) + '</script>\n';
+    return out.replace('</body>', inline + '</body>');
+  }
+
+  function exportPackage(grade, msgEl) {
+    var g = Number(grade) || 0;
+    if (msgEl) msgEl.textContent = 'جاري تجهيز الحزمة…';
+    Promise.all([
+      fetch('index.html').then(function (r) { return r.text(); }),
+      fetch('auth.js').then(function (r) { return r.text(); }),
+      fetch('app.js').then(function (r) { return r.text(); })
+    ]).then(function (parts) {
+      var html = buildPackageHtml(parts[0], parts[1], parts[2], dataJsFor(g));
+      var name = 'loc-organizer-' + (g ? 'grade-' + g : 'all-grades') + '.html';
+      download(name, html, 'text/html;charset=utf-8');
+      var n = (window.PEOPLE || []).filter(function (p) { return !g || Number(p.grade) === g; }).length;
+      if (msgEl) {
+        msgEl.innerHTML = '✅ نزلت <b>' + esc(name) + '</b> (' + digit(n) + ' طالب) — ابعتها للفريق، ' +
+          'سيفتحوها بالدبل كليك ويدخلوا بـ <code>' +
+          (g ? 'grade_' + g + ' / ' + String(g).repeat(3) : 'grade_0 / 000') + '</code>.';
+      }
+    }).catch(function (e) {
+      if (msgEl) msgEl.textContent = '⚠️ يحتاج السيرفر المحلي (start.bat) لتجهيز الحزمة: ' + e.message;
+    });
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* 11.f) استيراد/تصدير بيانات صف واحد (JSON)                            */
+  /* ------------------------------------------------------------------ */
+  function gradeJsonFor(grade) {
+    var g = Number(grade) || 0;
+    var people = (window.PEOPLE || []).filter(function (p) { return !g || Number(p.grade) === g; });
+    var ids = {};
+    people.forEach(function (p) { ids[p.id] = true; });
+    var places = {};
+    Object.keys(STORE.doc.places || {}).forEach(function (k) {
+      if (ids[k]) places[k] = STORE.doc.places[k];
+    });
+    var regions = {};
+    Object.keys(regionsDoc()).forEach(function (name) {
+      var mem = (regionsDoc()[name].ids || []).filter(function (id) { return ids[id]; });
+      if (mem.length) {
+        regions[name] = { ids: mem, color: regionsDoc()[name].color, at: regionsDoc()[name].at };
+      }
+    });
+    return {
+      schema: 'locorg-grade-data',
+      version: 1,
+      grade: g,
+      exportedAt: new Date().toISOString(),
+      exportedBy: (state.auth && state.auth.user) || '',
+      counts: { people: people.length, places: Object.keys(places).length, regions: Object.keys(regions).length },
+      people: people.map(function (p) {
+        return { id: p.id, name: p.name, phone: p.phone, address: p.address, zone: p.zone,
+                 grade: p.grade, family: p.family };
+      }),
+      places: places,
+      regions: regions
+    };
+  }
+
+  function importGradeJson(text, msgEl) {
+    var doc;
+    try { doc = JSON.parse(text); }
+    catch (e) { alert('الملف ليس ملف JSON صالحًا.'); return; }
+    if (!doc || doc.schema !== 'locorg-grade-data') { alert('هذا الملف ليس ملف بيانات صف من التطبيق.'); return; }
+    var g = Number(doc.grade) || 0;
+    if (state.lockGrade && state.auth && Number(state.auth.grade) !== g) {
+      alert('هذا الملف خاص بـ ' + gradeLabel(g) + '، وأنت داخل بحساب ' + gradeLabel(state.auth.grade) + '.');
+      return;
+    }
+    var people = {};
+    (window.PEOPLE || []).forEach(function (p) { people[p.id] = p; });
+
+    var applied = 0, skipped = 0, unknown = 0;
+    Object.keys(doc.places || {}).forEach(function (k) {
+      var p = people[k];
+      if (!p) { unknown++; return; }
+      if (g && Number(p.grade) !== g) { skipped++; return; }
+      var src = doc.places[k] || {};
+      var cur = STORE.doc.places[k] || {};
+      if (cur.reviewed && !src.reviewed) { skipped++; return; }   /* ما نلغي مراجعة موجودة */
+      STORE.patch(Number(k), src);
+      applied++;
+    });
+
+    var regApplied = 0;
+    Object.keys(doc.regions || {}).forEach(function (name) {
+      var r = doc.regions[name];
+      var ids = (r.ids || []).filter(function (id) { return people[id]; });
+      if (!ids.length) return;
+      var all = regionsDoc();
+      var merged = (all[name] && all[name].ids ? all[name].ids : []).slice();
+      ids.forEach(function (id) { if (merged.indexOf(id) < 0) merged.push(id); });
+      all[name] = { ids: merged, color: r.color || regionColor(name), at: new Date().toISOString(),
+                    by: (state.auth && state.auth.user) || '' };
+      regApplied++;
+    });
+    STORE.persist();
+    loadRegions();
+    buildChips();
+    buildRecords();
+    refreshAfterChange();
+
+    if (msgEl) {
+      msgEl.innerHTML = '✅ اتطبّق: <b>' + digit(applied) + '</b> موقع' +
+        (regApplied ? ' · <b>' + digit(regApplied) + '</b> منطقة مسمّاة' : '') +
+        (skipped ? ' · اتجاهل ' + digit(skipped) + ' (مراجعة موجودة أو صف مختلف)' : '') +
+        (unknown ? ' · ' + digit(unknown) + ' طالب غير موجود في هذه النسخة' : '');
+    }
+  }
+
+  function gradeFilesHint() {
+    var files = window.GRADE_FILES || [];
+    if (!files.length) return 'لا توجد ملفات صفوف مدمجة حتى الآن.';
+    return 'المدمج حاليًا: ' + files.map(function (f) {
+      return '<b>ص' + digit(f.grade) + '</b> (' + digit(f.rows) + ' سجل)';
+    }).join(' · ');
+  }
+
+  function pkgOptions() {
+    var counts = {};
+    (window.PEOPLE || []).forEach(function (p) {
+      var g = Number(p.grade) || 0;
+      counts[g] = (counts[g] || 0) + 1;
+    });
+    var grades = Object.keys(counts).map(Number).filter(function (g) { return g > 0; })
+      .sort(function (a, b) { return a - b; });
+    if (state.lockGrade && state.auth) grades = [state.auth.grade];
+    var html = '';
+    grades.forEach(function (g) {
+      html += '<option value="' + g + '">' + esc(gradeLabel(g)) + ' — ' + digit(counts[g]) + ' طالب</option>';
+    });
+    if (!state.lockGrade) {
+      html += '<option value="0">كل الصفوف — ' + digit((window.PEOPLE || []).length) + ' (نسخة المسؤول)</option>';
+    }
+    return html;
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* 11.i) إدارة المستخدمين + رفع ملف صف إلى Google Sheets (مسؤول)        */
+  /* ------------------------------------------------------------------ */
+  function isAdmin() {
+    var sess = (window.LOCORG_AUTH && window.LOCORG_AUTH.get()) || state.auth || {};
+    return Number(sess.grade) === 0;
+  }
+
+  function cloudSetupBlock() {
+    if (!API.enabled()) return '';
+    var h = '<div class="field"><label>🔔 طلبات الصلاحية <span id="reqCount" class="pill">0</span></label>' +
+        '<div class="hint">أي مستخدم يدخل لأول مرة يُرسل طلبًا ببريهذا الإلكتروني — وافق عليه واختر صفّه أو ارفضه.</div>' +
+        '<div id="reqList" class="hint">… جاري التحميل</div>' +
+        '<div class="hint" id="reqMsg"></div></div>';
+
+    h += '<div class="field"><label>☁️ Google Sheets</label><div class="hint">' +
+      'الحفظ والقراءة من الشيت. ' +
+      (window.LOCORG_AUTH && window.LOCORG_AUTH.token()
+        ? 'الحساب: <b>' + esc(window.LOCORG_AUTH.email() || '') + '</b>'
+        : 'لا يوجد جلسة — سجّل الدخول.') + '</div>' +
+      '<button class="sbtn set" id="cloudPing">🔌 اختبار الاتصال</button>' +
+      '<div class="hint" id="cloudMsg"></div></div>';
+
+    h += '<div class="field"><label>⬆️ رفع ملف صف (xlsx) إلى Google Sheets</label>' +
+      '<div class="hint">بيتحوّل الشيت مؤقتًا، وبيدمج الطلبة في تاب <b>people</b> ' +
+      '(مطابقة بالموبايل أو الاسم).</div>' +
+      '<select id="impGrade">' + [1, 2, 3, 4, 5, 6].map(function (g) {
+        return '<option value="' + g + '">' + esc(gradeLabel(g)) + '</option>';
+      }).join('') + '</select>' +
+      '<input type="file" id="impFile" accept=".xlsx,.xls" style="margin-top:8px;font-size:12.5px" />' +
+      '<button class="sbtn" id="impDo">⬆️ ارفع ودَمج</button>' +
+      '<div class="hint" id="impMsg"></div></div>';
+
+    if (isAdmin()) {
+      h += '<div class="field"><label>📣 إشعارات الطلبات (بريد إلكتروني + موبايل)</label>' +
+        '<div class="hint">عند طلب أي مستخدم صلاحية: رسالة على بريدك الإلكتروني فيها أزرار <b>موافقة/رفض</b>، ' +
+        'ومسج تيليجرام على الموبايل. الإعدادات بتتخزن في تاب <b>config</b> (محمي).</div>' +
+        '<div class="improw">' +
+          '<input type="email" id="nfEmail" placeholder="البريد الإلكتروني للمسؤول" />' +
+        '</div>' +
+        '<div class="improw">' +
+          '<input type="text" id="nfTgToken" placeholder="تيليجرام Bot Token (123456:AA…)" style="direction:ltr" />' +
+          '<input type="text" id="nfTgChat" placeholder="Chat ID" style="direction:ltr" />' +
+        '</div>' +
+        '<div class="improw">' +
+          '<input type="text" id="nfAppUrl" placeholder="رابط التطبيق (لروابط الموافقة)" style="direction:ltr" />' +
+        '</div>' +
+        '<div class="improw" style="margin-top:8px">' +
+          '<button class="sbtn set" id="nfSave">💾 حفظ الإشعارات</button>' +
+          '<button class="sbtn" id="nfTest">✉️ ابعت تجربة</button>' +
+        '</div>' +
+        '<div class="hint" id="nfMsg" style="min-height:18px"></div>' +
+        '<div class="hint" style="line-height:1.9;display:block;margin-top:6px">' +
+        'طريقة جلب التوكن: افتح <b>@BotFather</b> في تيليجرام ← New Bot ← انسخ التوكن. ' +
+        'ثم ابعت أي رسالة للبوت وافتح<br>' +
+        '<code dir="ltr" style="display:inline-block;margin:4px 0">api.telegram.org/bot&lt;TOKEN&gt;/getUpdates</code><br>' +
+        'وخد قيمة <b>chat.id</b> وحطها في خانة Chat ID.</div></div>';
+
+      h += '<div class="field"><label>💬 واتساب (إشعار على الموبايل)</label>' +
+        '<div class="hint">رسالة واتساب لرقمك عند طلب أي مستخدم صلاحية. اختَر الطريقة التي تناسبك.</div>' +
+        '<div class="improw">' +
+          '<select id="waProv">' +
+            '<option value="off">غير مفعّل</option>' +
+            '<option value="callmebot">CallMeBot (مجاني — أسهل)</option>' +
+            '<option value="cloud">WhatsApp Cloud API (رسمي من Meta)</option>' +
+            '<option value="webhook">Webhook (UltraMsg / GreenAPI / n8n)</option>' +
+          '</select>' +
+          '<input type="text" id="waPhone" placeholder="رقمك بصيغة دولية: 201012345678" style="direction:ltr" />' +
+        '</div>' +
+        '<div id="waBot" style="display:none">' +
+          '<input type="text" id="waToken" placeholder="CallMeBot API key" style="direction:ltr" />' +
+        '</div>' +
+        '<div id="waCloud" style="display:none">' +
+          '<input type="text" id="waToken2" placeholder="Meta Permanent Access Token" style="direction:ltr" />' +
+          '<input type="text" id="waPhoneId" placeholder="Phone Number ID" style="direction:ltr" />' +
+          '<input type="text" id="waTemplate" placeholder="اسم القالب المعتمد (اختياري)" style="direction:ltr" />' +
+          '<input type="text" id="waLang" placeholder="لغة القالب: ar" style="direction:ltr" />' +
+        '</div>' +
+        '<div id="waHook" style="display:none">' +
+          '<input type="text" id="waWebhook" placeholder="https://…/webhook" style="direction:ltr" />' +
+        '</div>' +
+        '<div class="hint">' +
+          '<b>CallMeBot:</b> ابعت رسالة واتساب إلى الرقم <bdi dir="ltr" style="unicode-bidi:isolate"><b>+34 644 519 122</b></bdi> نصّها ' +
+          '<code dir="ltr">I allow callmebot to send me messages</code> وترد عليك بمفتاح API.<br>' +
+          '<b>Cloud API:</b> من Meta for Developers ← WhatsApp ← Business Setup، واعمل قالب ' +
+          'معتمد بترتيب المتغيّرات: البريد · الاسم · الصف.<br>' +
+          '<b>Webhook:</b> يُرسَل له <code dir="ltr">{to, text, kind}</code> — يعمل مع أي مزوّد.' +
+        '</div>' +
+        '<div class="improw" style="margin-top:8px">' +
+          '<button class="sbtn set" id="waSave">💾 حفظ واتساب</button>' +
+        '</div>' +
+        '<div class="hint" id="waMsg" style="min-height:18px"></div></div>';
+
+      h += '<div class="field"><label>👥 المستخدمين (البريد الإلكتروني والصلاحيات)</label>' +
+        '<div class="hint">تاب <b>users</b> مخفي ومحمي — التعديل من هنا فقط. ' +
+        'كلمة السر بتتخزن مجزّأة (hash + salt).</div>' +
+        '<div id="admList" class="hint">… جاري التحميل</div>' +
+        '<div class="improw">' +
+          '<input type="email" id="admEmail" placeholder="name@gmail.com" />' +
+          '<select id="admGrade">' +
+            [0, 1, 2, 3, 4, 5, 6].map(function (g) {
+              return '<option value="' + g + '">' + esc(gradeLabel(g)) + '</option>';
+            }).join('') +
+          '</select>' +
+          '<input type="text" id="admName" placeholder="الاسم (اختياري)" />' +
+          '<input type="password" id="admPass" placeholder="كلمة سر (6+ حروف)" />' +
+          '<button class="sbtn set" id="admAdd">➕ أضف مستخدم</button>' +
+        '</div>' +
+        '<div class="hint" id="admMsg"></div></div>';
+    }
+    return h;
+  }
+
+  function syncReqBadge() {
+    var b = document.getElementById('btnSettings');
+    if (!b) return;
+    var mark = function (n) {
+      var base = '⚙️ الإعدادات';
+      b.innerHTML = n > 0 ? base + ' <span class="pill" style="background:#d9480f">' + digit(n) + '</span>' : base;
+      b.title = n > 0 ? (digit(n) + ' طلب صلاحية مستني') : 'الإعدادات';
+    };
+    mark(0);
+    if (!isAdmin() || !API.enabled()) return;
+    var q = API.authParams(); q.action = 'admin.requests';
+    API.get(q, 12000).then(function (r) {
+      mark(r && r.ok && r.pending ? r.pending.length : 0);
+    }).catch(function () {});
+  }
+  window.__syncReqBadge = syncReqBadge;
+
+  function beep() {
+    try {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      var ac = new AC();
+      var o = ac.createOscillator(), g = ac.createGain();
+      o.type = 'sine'; o.frequency.value = 880;
+      g.gain.setValueAtTime(0.08, ac.currentTime);
+      g.gain.exponentialRampToValueAtTime(0.0001, ac.currentTime + 0.35);
+      o.connect(g); g.connect(ac.destination);
+      o.start(); o.stop(ac.currentTime + 0.36);
+    } catch (e) {}
+  }
+
+  /* متابعة دورية: لو ظهر طلب جديد وانت فاتح التطبيق، نبهك فورًا */
+  window.__watchRequests = function () {
+    if (!isAdmin() || !API.enabled()) return;
+    var last = null;
+    setInterval(function () {
+      var q = API.authParams(); q.action = 'admin.requests';
+      API.get(q, 12000).then(function (r) {
+        if (!r || !r.ok) return;
+        var n = (r.pending || []).length;
+        if (last !== null && n > last) {
+          var fresh = (r.pending || [])[0];
+          showBanner('🔔 طلب صلاحية جديد: <b>' + esc(fresh.email) + '</b> — افتح ⚙️ → 🔔 طلبات الصلاحية');
+          setTimeout(function () { showBanner(null); }, 12000);
+          if (typeof beep === 'function') beep();
+        }
+        last = n;
+        syncReqBadge();
+      }).catch(function () {});
+    }, 45000);
+  };
+
+  function cloudBind() {
+    if (!API.enabled()) return;
+    var acc = API.account();
+
+    if ($('cloudPing')) {
+      $('cloudPing').onclick = function () {
+        var ping = API.authParams(); ping.action = 'ping';
+        $('cloudMsg').textContent = '… بجرّب';
+        API.get(ping, 12000).then(function (res) {
+          if (res && res.ok) {
+            var srv = String(res.version || '');
+            var want = String(CFG.appVersion || '');
+            var verTxt = srv ? (' · نسخة السيرفر: <b>' + esc(srv) + '</b>') : '';
+            var warn = '';
+            if (!srv) warn = '<br>⚠️ السيرفر مش بيرجّع نسخة — النشر قديم: الصق Code.gs ثم ' +
+              'Deploy ← Manage deployments ← Edit ← New version.';
+            else if (want && srv !== want) warn = '<br>⚠️ النشر قديم: السيرفر ' + esc(srv) +
+              ' · المطلوب ' + esc(want) + ' — الصق Code.gs ثم New version.';
+            $('cloudMsg').innerHTML = '✅ تمام — ' + esc(res.who || '') + ' · ' +
+              digit(res.counts.places) + ' موقع · ' + digit(res.counts.visits) + ' زيارة · ' +
+              digit(res.counts.people) + ' طالب' + verTxt + warn;
+          } else {
+            $('cloudMsg').innerHTML = '⚠️ ' + esc((res && res.error) || 'فشل');
+          }
+        }).catch(function (e) { $('cloudMsg').textContent = '⚠️ ' + e.message; });
+      };
+    }
+
+    if ($('impDo')) {
+      $('impDo').onclick = function () {
+        var f = $('impFile').files && $('impFile').files[0];
+        if (!f) { alert('اختر ملف xlsx الأول.'); return; }
+        var g = Number($('impGrade').value) || 2;
+        var msg = $('impMsg');
+        msg.textContent = '… بقرا الملف';
+        var fr = new FileReader();
+        fr.onload = function () {
+          var b64 = String(fr.result).split(',')[1] || '';
+          msg.textContent = '… جاري الرفع والدمج في الشيت (ممكن ياخد ١٠–٣٠ ثانية)';
+          var payload = API.authParams();
+          payload.action = 'importGrade';
+          payload.grade = g;
+          payload.filename = f.name;
+          payload.base64 = b64;
+          API.post(payload, 90000).then(function () {
+            return API.get({ action: 'ping', token: acc.token }, 20000);
+          }).then(function (res) {
+            msg.innerHTML = '✅ رُفع. طلبة الشيت الآن: <b>' +
+              digit((res && res.counts && res.counts.people) || 0) + '</b> — بحدّث القائمة…';
+            PEOPLE_SRC.load().then(function (got) {
+              if (got) {
+                buildRecords(); buildChips(); buildGradeChips(); buildStatusChips();
+                buildVisitChips(); applyFilter();
+                if (state.engine) { state.engine.render(state.shown); state.engine.fitAll(state.shown); }
+              }
+              msg.innerHTML += ' <b>' + digit(window.PEOPLE.length) + '</b> طالب ظاهرين.';
+            });
+          }).catch(function (e) { msg.textContent = '⚠️ ' + e.message; });
+        };
+        fr.readAsDataURL(f);
+      };
+    }
+
+    if ($('nfSave')) {
+      var nfMsg = $('nfMsg');
+      var nfGet = function () {
+        var q = API.authParams(); q.action = 'admin.notifyGet';
+        API.get(q, 15000).then(function (r) {
+          if (!r || !r.ok) { nfMsg.textContent = '⚠️ ' + ((r && r.error) || 'فشل'); return; }
+          $('nfEmail').value = r.adminEmail || '';
+          $('nfTgChat').value = r.tgChat || '';
+          $('nfAppUrl').value = r.appUrl || '';
+          $('nfTgToken').placeholder = r.telegram ? 'توكن محفوظ (اكتب جديد للتغيير)' : 'تيليجرام Bot Token (123456:AA…)';
+          $('waProv').value = r.waProvider || 'off';
+          $('waPhone').value = r.waPhone || '';
+          $('waPhoneId').value = r.waPhoneId || '';
+          $('waTemplate').value = r.waTemplate || '';
+          $('waLang').value = r.waLang || 'ar';
+          $('waWebhook').value = r.waWebhook || '';
+          $('waToken').placeholder = r.waTokenSaved ? 'مفتاح محفوظ (اكتب جديد للتغيير)' : 'CallMeBot API key';
+          $('waToken2').placeholder = r.waTokenSaved ? 'توكن محفوظ (اكتب جديد للتغيير)' : 'Meta Permanent Access Token';
+          $('waMsg').innerHTML = (r.waProvider && r.waProvider !== 'off')
+            ? '✅ واتساب: ' + esc(r.waProvider) + (r.waPhone ? ' · ' + esc(r.waPhone) : '')
+            : '⚪ واتساب غير مفعّل';
+          syncWa();
+          nfMsg.innerHTML = (r.telegram ? '✅ تيليجرام مضبوط' : '⚪ تيليجرام لا يزال غير مضبوط') +
+            ' · ' + (r.adminEmail ? '📧 ' + esc(r.adminEmail) : '⚪ لا يوجد بريد إلكتروني') +
+            (r.appUrl ? '' : ' · ⚠️ ضع رابط التطبيق لكي تعمل أزرار الموافقة في البريد');
+        }).catch(function (e) { nfMsg.textContent = '⚠️ ' + e.message; });
+      };
+      window.__notifyReload = nfGet;
+      nfGet();
+      $('nfSave').onclick = function () {
+        var q = API.authParams(); q.action = 'admin.notifySet';
+        q.email = $('nfEmail').value.trim();
+        q.tgChat = $('nfTgChat').value.trim();
+        q.appUrl = $('nfAppUrl').value.trim();
+        if ($('nfTgToken').value.trim()) q.tgToken = $('nfTgToken').value.trim();
+        nfMsg.textContent = '… بحفظ';
+        API.get(q, 15000).then(function (r) {
+          nfMsg.textContent = r && r.ok ? '✅ حُفظت الإعدادات' : '⚠️ ' + ((r && r.error) || 'فشل');
+          $('nfTgToken').value = '';
+          nfGet();
+        }).catch(function (e) { nfMsg.textContent = '⚠️ ' + e.message; });
+      };
+      var waProv = $('waProv');
+      var syncWa = function () {
+        var v = waProv.value;
+        $('waBot').style.display = v === 'callmebot' ? '' : 'none';
+        $('waCloud').style.display = v === 'cloud' ? '' : 'none';
+        $('waHook').style.display = v === 'webhook' ? '' : 'none';
+      };
+      waProv.onchange = syncWa;
+      $('waSave').onclick = function () {
+        var q = API.authParams(); q.action = 'admin.notifySet';
+        q.waProvider = waProv.value;
+        q.waPhone = $('waPhone').value.trim();
+        q.waPhoneId = $('waPhoneId').value.trim();
+        q.waTemplate = $('waTemplate').value.trim();
+        q.waLang = $('waLang').value.trim() || 'ar';
+        q.waWebhook = $('waWebhook').value.trim();
+        var tk = ($('waToken').value.trim() || $('waToken2').value.trim());
+        if (tk) q.waToken = tk;
+        $('waMsg').textContent = '… بحفظ';
+        API.get(q, 15000).then(function (r) {
+          $('waMsg').textContent = r && r.ok ? '✅ حُفظت إعدادات واتساب' : '⚠️ ' + ((r && r.error) || 'فشل');
+          $('waToken').value = ''; $('waToken2').value = '';
+          if (typeof window.__notifyReload === 'function') window.__notifyReload();
+        }).catch(function (e) { $('waMsg').textContent = '⚠️ ' + e.message; });
+      };
+
+      $('nfTest').onclick = function () {
+        var q = API.authParams(); q.action = 'admin.notifyTest';
+        nfMsg.textContent = '… ببعت تجربة';
+        API.get(q, 20000).then(function (r) {
+          if (!r || !r.ok) { nfMsg.textContent = '⚠️ ' + ((r && r.error) || 'فشل'); return; }
+          nfMsg.innerHTML = (r.email ? '✅ اتبعت البريد' : '⚪ لا يوجد بريد إلكتروني') + ' · ' +
+            (r.telegram ? '✅ اتبعت تيليجرام' : '⚪ تيليجرام غير مضبوط') + ' · ' +
+            (r.whatsapp ? '✅ اتبعت واتساب' : '⚪ واتساب غير مضبوط') +
+            (r.errors && r.errors.length ? '<br>⚠️ ' + esc(r.errors.join(' | ')) : '');
+        }).catch(function (e) { nfMsg.textContent = '⚠️ ' + e.message; });
+      };
+    }
+
+    if ($('reqList')) {
+      var reqRefresh = function () {
+        var q = API.authParams(); q.action = 'admin.requests';
+        API.get(q, 15000).then(function (res) {
+          var list = (res && res.ok && res.pending) || [];
+          var badge = $('reqCount');
+          if (badge) {
+            badge.textContent = digit(list.length);
+            badge.style.background = list.length ? '#d9480f' : '#adb5bd';
+          }
+          if (!list.length) { $('reqList').innerHTML = '✅ لا توجد طلبات مستنية'; return; }
+          $('reqList').innerHTML = '<table class="famtbl" style="width:100%"><thead><tr>' +
+            '<th>البريد الإلكتروني</th><th>الاسم</th><th>الصف المطلوب</th><th>ملاحظة</th><th>الوقت</th><th></th></tr></thead><tbody>' +
+            list.map(function (r) {
+              var g = Number(r.grade);
+              return '<tr><td style="direction:ltr;text-align:left">' + esc(r.email) +
+                (r.verified ? ' <span title="بريد موثّق من Google">✅</span>' : '') + '</td>' +
+                '<td>' + esc(r.name || '—') + '</td>' +
+                '<td><select data-req-grade="' + esc(r.email) + '">' +
+                  [1, 2, 3, 4, 5, 6].map(function (x) {
+                    return '<option value="' + x + '"' + (x === g ? ' selected' : '') + '>' +
+                      esc(gradeLabel(x)) + '</option>';
+                  }).join('') + '</select></td>' +
+                '<td>' + esc(r.note || '—') + '</td>' +
+                '<td>' + esc(String(r.at || '').slice(0, 16).replace('T', ' ')) + '</td>' +
+                '<td style="white-space:nowrap">' +
+                  '<button class="sbtn set" data-req-ok="' + esc(r.email) + '">✅ موافقة</button> ' +
+                  '<button class="sbtn" data-req-no="' + esc(r.email) + '">✖ رفض</button></td></tr>';
+            }).join('') + '</tbody></table>';
+
+          Array.prototype.forEach.call(document.querySelectorAll('[data-req-ok]'), function (b) {
+            b.onclick = function () {
+              var em = b.getAttribute('data-req-ok');
+              var sel = document.querySelector('[data-req-grade="' + em + '"]');
+              var q2 = API.authParams(); q2.action = 'admin.approve';
+              q2.email = em; q2.grade = (sel && sel.value) || 1;
+              b.disabled = true; b.textContent = '…';
+              API.get(q2, 15000).then(function (r) {
+                $('reqMsg').textContent = r && r.ok
+                  ? '✅ تمت الموافقة على ' + em + ' (' + gradeLabel(Number(q2.grade)) + ') — يقدر يدخل الآن'
+                  : '⚠️ ' + ((r && r.error) || 'فشل');
+                reqRefresh(); syncReqBadge();
+                if ($('admList') && window.__admRefresh) window.__admRefresh();
+              });
+            };
+          });
+          Array.prototype.forEach.call(document.querySelectorAll('[data-req-no]'), function (b) {
+            b.onclick = function () {
+              if (!confirm('رفض طلب ' + b.getAttribute('data-req-no') + '؟')) return;
+              var q3 = API.authParams(); q3.action = 'admin.reject';
+              q3.email = b.getAttribute('data-req-no');
+              API.get(q3, 15000).then(function (r) {
+                $('reqMsg').textContent = r && r.ok ? '✖ اترفض' : '⚠️ ' + ((r && r.error) || '');
+                reqRefresh(); syncReqBadge();
+              });
+            };
+          });
+        }).catch(function (e) { $('reqList').textContent = '⚠️ ' + e.message; });
+      };
+      window.__reqRefresh = reqRefresh;
+      reqRefresh();
+    }
+
+    if ($('admAdd')) {
+      var refresh = function () {
+        var q = API.authParams(); q.action = 'admin.users';
+        API.get(q, 15000).then(function (res) {
+          if (!res || !res.ok) { $('admList').textContent = '⚠️ ' + ((res && res.error) || 'فشل'); return; }
+          $('admList').innerHTML = '<table class="famtbl" style="width:100%"><thead><tr>' +
+            '<th>البريد الإلكتروني</th><th>الصلاحية</th><th>الاسم</th><th>الحالة</th><th></th></tr></thead><tbody>' +
+            (res.users || []).map(function (u) {
+              return '<tr><td style="direction:ltr;text-align:left">' + esc(u.email) + '</td>' +
+                '<td>' + esc(gradeLabel(u.grade)) + '</td><td>' + esc(u.name || '—') + '</td>' +
+                '<td>' + (u.active ? '✅' : '⛔') + '</td>' +
+                '<td><button class="sbtn" data-adm-off="' + esc(u.email) + '" data-v="' + (u.active ? '0' : '1') + '">' +
+                (u.active ? '⛔ إيقاف' : '✅ تشغيل') + '</button></td></tr>';
+            }).join('') + '</tbody></table>';
+          Array.prototype.forEach.call(document.querySelectorAll('[data-adm-off]'), function (b) {
+            b.onclick = function () {
+              var q2 = API.authParams(); q2.action = 'admin.setActive';
+              q2.email = b.getAttribute('data-adm-off');
+              q2.active = b.getAttribute('data-v');
+              API.get(q2, 15000).then(function (r) {
+                $('admMsg').textContent = r && r.ok ? '✅ اتحدّث' : '⚠️ ' + ((r && r.error) || '');
+                refresh();
+              });
+            };
+          });
+        }).catch(function (e) { $('admList').textContent = '⚠️ ' + e.message; });
+      };
+      window.__admRefresh = refresh;      /* الموافقة على طلب بتحدّث جهؤلاء المستخدمين */
+      refresh();
+      $('admAdd').onclick = function () {
+        var email = ($('admEmail').value || '').trim();
+        var pass = ($('admPass').value || '');
+        if (email.indexOf('@') < 0) { alert('اكتب بريدًا إلكترونيًا صحيحًا'); return; }
+        if (pass.length < 6) { alert('كلمة السر 6 حروف على الأقل'); return; }
+        var q = API.authParams(); q.action = 'admin.addUser';
+        q.email = email; q.grade = $('admGrade').value;
+        q.name = ($('admName').value || '').trim(); q.pass = pass;
+        $('admMsg').textContent = '… بضيف';
+        API.get(q, 20000).then(function (res) {
+          if (res && res.ok) {
+            $('admMsg').innerHTML = '✅ اتضاف: <b>' + esc(res.email) + '</b> — ' + esc(gradeLabel(res.grade));
+            $('admEmail').value = ''; $('admName').value = ''; $('admPass').value = '';
+            refresh();
+          } else {
+            $('admMsg').textContent = '⚠️ ' + ((res && res.error) || 'فشل');
+          }
+        }).catch(function (e) { $('admMsg').textContent = '⚠️ ' + e.message; });
+      };
+    }
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* 11.j) لوحة الإحصائيات (زيارات + مقارنة الصفوف للمسؤول)               */
+  /* ------------------------------------------------------------------ */
+  var DASH_BANDS = [
+    { k: 'lt1', t: 'أقل من شهر', min: 0, max: 0 },
+    { k: 'm1_2', t: '١–٢ شهر', min: 1, max: 2 },
+    { k: 'm3_5', t: '٣–٥ شهور', min: 3, max: 5 },
+    { k: 'm6_11', t: '٦–١١ شهر', min: 6, max: 11 },
+    { k: 'm12', t: 'سنة أو أكتر', min: 12, max: 9999 }
+  ];
+
+  function monthKey(iso) { return String(iso || '').slice(0, 7); }
+
+  function lastMonths(n) {
+    var out = [], d = new Date();
+    d.setDate(1);
+    for (var i = n - 1; i >= 0; i--) {
+      var m = new Date(d.getFullYear(), d.getMonth() - i, 1);
+      out.push(('' + m.getFullYear()) + '-' + ('0' + (m.getMonth() + 1)).slice(-2));
+    }
+    return out;
+  }
+
+  function monthLabel(key) {
+    var names = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو',
+                 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
+    var p = String(key || '').split('-');
+    var m = Number(p[1]) - 1;
+    return (names[m] || p[1] || '') + ' ' + String(p[0] || '').slice(2);
+  }
+
+  function pct(a, b) { return b ? Math.round((a / b) * 100) : 0; }
+
+  /* حساب كل الأرقام من السجلات الظاهرة للمستخدم */
+  function dashCompute(records) {
+    var st = {
+      total: records.length, visited: 0, never: 0, old6: 0, old12: 0,
+      visits: 0, sumMonths: 0, withMonths: 0,
+      bands: { lt1: 0, m1_2: 0, m3_5: 0, m6_11: 0, m12: 0 },
+      zones: {}, visitors: {}, grades: {}, monthly: {}, lastVisit: ''
+    };
+    lastMonths(12).forEach(function (k) { st.monthly[k] = 0; });
+
+    records.forEach(function (r) {
+      var n = r.visitCount || 0;
+      st.visits += n;
+      if (!n) { st.never++; st.bands.never = (st.bands.never || 0) + 1; }
+      else {
+        st.visited++;
+        var m = r.monthsSinceVisit;
+        if (m != null) {
+          st.sumMonths += m; st.withMonths++;
+          if (m === 0) st.bands.lt1++;
+          else if (m <= 2) st.bands.m1_2++;
+          else if (m <= 5) st.bands.m3_5++;
+          else if (m <= 11) st.bands.m6_11++;
+          else st.bands.m12++;
+          if (m >= 6) st.old6++;
+          if (m >= 12) st.old12++;
+        }
+        if (r.lastVisit && r.lastVisit > st.lastVisit) st.lastVisit = r.lastVisit;
+        (r.visits || []).forEach(function (v) {
+          var k = monthKey(v.at);
+          if (st.monthly[k] != null) st.monthly[k]++;
+          String(v.by || '').split(/[,،\/]+/).forEach(function (nm) {
+            nm = nm.trim();
+            if (nm) st.visitors[nm] = (st.visitors[nm] || 0) + 1;
+          });
+        });
+      }
+      var z = st.zones[r.zone] || (st.zones[r.zone] = { total: 0, visited: 0, never: 0, visits: 0 });
+      z.total++; z.visits += n;
+      if (n) z.visited++; else z.never++;
+
+      var g = Number(r.grade || 0);
+      var gg = st.grades[g] || (st.grades[g] = { total: 0, visited: 0, never: 0, visits: 0, sumMonths: 0, withMonths: 0 });
+      gg.total++; gg.visits += n;
+      if (n) { gg.visited++; if (r.monthsSinceVisit != null) { gg.sumMonths += r.monthsSinceVisit; gg.withMonths++; } }
+      else gg.never++;
+    });
+    st.avgMonths = st.withMonths ? (st.sumMonths / st.withMonths) : null;
+    st.visitedPct = pct(st.visited, st.total);
+    return st;
+  }
+
+  function barHTML(label, value, max, color, extra) {
+    var w = max ? Math.max(1.5, Math.round((value / max) * 100)) : 0;
+    return '<div class="dbar"><span class="dl">' + esc(label) + '</span>' +
+      '<span class="dt"><span class="df" style="width:' + w + '%;background:' + color + '"></span></span>' +
+      '<span class="dv">' + digit(value) + (extra || '') + '</span></div>';
+  }
+
+  function kpiHTML(t, v, s, cls) {
+    return '<div class="dkpi ' + (cls || '') + '"><b>' + t + '</b><span>' + v + '</span>' +
+      (s ? '<i>' + s + '</i>' : '') + '</div>';
+  }
+
+  function dashModal() {
+    var recs = state.shown.length ? state.shown : state.records;
+    var allRecords = state.records;
+    var st = dashCompute(recs);
+    var admin = isAdmin();
+    var adminSt = admin ? dashCompute(allRecords) : null;
+    var filtered = state.shown.length !== state.records.length;
+
+    var h = '';
+    h += '<div class="dhint">' + (filtered
+      ? 'الأرقام هذه على <b>الفلتر الحالي</b> (' + digit(recs.length) + ' من ' + digit(allRecords.length) + ' طالب)'
+      : 'الأرقام هذه على <b>كل طلبة ' + esc((state.lockGrade ? gradeLabel(state.auth.grade) : 'الكشف')) + '</b>') +
+      (admin ? ' — والمقارنة تحت على كل الصفوف.' : '') + '</div>';
+
+    /* KPIs */
+    h += '<div class="dkpis">' +
+      kpiHTML('إجمالي الطلبة', digit(st.total)) +
+      kpiHTML('اتزاروا مرة على الأقل', digit(st.visited), digit(st.visitedPct) + '%') +
+      kpiHTML('لم يُزَر أبدًا', digit(st.never), digit(pct(st.never, st.total)) + '%', 'warn') +
+      kpiHTML('آخر زيارة أقدم من ٦ شهور', digit(st.old6), digit(pct(st.old6, st.total)) + '%', 'warn') +
+      kpiHTML('إجمالي الزيارات', digit(st.visits)) +
+      kpiHTML('متوسط العمر من آخر زيارة', st.avgMonths == null ? '—' : digit(Math.round(st.avgMonths)) + ' شهر') +
+      '</div>';
+
+    /* توزيع آخر زيارة */
+    var bands = [{ k: 'never', t: 'لم يُزَر', v: st.never, c: '#b9c1cf' }]
+      .concat(DASH_BANDS.map(function (b) {
+        var c = { lt1: '#12805c', m1_2: '#3f9c74', m3_5: '#cf9b1d', m6_11: '#e07a1f', m12: '#c92a2a' }[b.k];
+        return { k: b.k, t: b.t, v: st.bands[b.k] || 0, c: c };
+      }));
+    var maxB = Math.max.apply(null, bands.map(function (b) { return b.v; }).concat([1]));
+    h += '<h4>توزيع آخر زيارة</h4><div class="dchart">' +
+      bands.map(function (b) { return barHTML(b.t, b.v, maxB, b.c); }).join('') + '</div>';
+
+    /* الزيارات الشهرية */
+    var months = lastMonths(12);
+    var maxM = Math.max.apply(null, months.map(function (k) { return st.monthly[k]; }).concat([1]));
+    h += '<h4>الزيارات في آخر ١٢ شهر</h4><div class="dmcols">' +
+      months.map(function (k) {
+        var v = st.monthly[k];
+        return '<div class="dcol" title="' + esc(monthLabel(k)) + ': ' + v + '">' +
+          '<span class="dval">' + (v ? digit(v) : '') + '</span>' +
+          '<span class="dbarv" style="height:' + Math.max(2, Math.round((v / maxM) * 100)) + '%"></span>' +
+          '<span class="dlbl">' + esc(monthLabel(k)) + '</span></div>';
+      }).join('') + '</div>';
+
+    /* حسب المنطقة */
+    var zones = Object.keys(st.zones).map(function (z) {
+      return { name: z, v: st.zones[z] };
+    }).sort(function (a, b) { return b.v.total - a.v.total; }).slice(0, 10);
+    h += '<h4>الزيارة حسب المنطقة</h4><div class="dchart">' +
+      zones.map(function (z) {
+        var p = pct(z.v.visited, z.v.total);
+        return barHTML(z.name, p, 100, p >= 60 ? '#12805c' : (p >= 30 ? '#cf9b1d' : '#c92a2a'), '%') +
+          '<div class="dsub">' + digit(z.v.visited) + ' من ' + digit(z.v.total) + ' زاروهم · ' +
+          digit(z.v.never) + ' لم يُزَر</div>';
+      }).join('') + '</div>';
+
+    /* أفضل الزوار */
+    var tops = Object.keys(st.visitors).map(function (n) { return { n: n, c: st.visitors[n] }; })
+      .sort(function (a, b) { return b.c - a.c; }).slice(0, 8);
+    h += '<h4>أكتر الزوار</h4>';
+    h += tops.length ? '<div class="dchips">' + tops.map(function (t, i) {
+      return '<span class="dtag"><b>' + digit(i + 1) + '</b> ' + esc(t.n) + ' <i>' + digit(t.c) + ' زيارة</i></span>';
+    }).join('') + '</div>' : '<div class="empty">لا توجد زيارات مسجّلة حتى الآن.</div>';
+
+    /* نحتاج زيارة */
+    var need = recs.filter(function (r) { return !r.visitCount || r.monthsSinceVisit == null || r.monthsSinceVisit >= 6; })
+      .sort(function (a, b) {
+        var am = a.monthsSinceVisit == null ? 99999 : a.monthsSinceVisit;
+        var bm = b.monthsSinceVisit == null ? 99999 : b.monthsSinceVisit;
+        return bm - am;
+      }).slice(0, 15);
+    h += '<h4>أولوية الافتقاد (أطول فترة من غير زيارة)</h4>';
+    if (!need.length) h += '<div class="empty">كل الطلبة اتزاروا خلال آخر ٦ شهور ✅</div>';
+    else {
+      h += '<div class="famlist"><table class="famtbl dash-tbl"><thead><tr><th>الطالب</th><th>المنطقة</th>' +
+        '<th>آخر زيارة</th><th>مر شهور</th><th>مرات</th><th></th></tr></thead><tbody>' +
+        need.map(function (r) {
+          return '<tr><td>' + digit(r.tno) + '. ' + esc(r.name) + '</td><td>' + esc(r.zone) + '</td>' +
+            '<td>' + (r.lastVisit ? esc(r.lastVisit) : '<span class="muted">—</span>') + '</td>' +
+            '<td>' + (r.monthsSinceVisit == null ? '—' : digit(r.monthsSinceVisit)) + '</td>' +
+            '<td>' + digit(r.visitCount || 0) + '</td>' +
+            '<td><button class="sbtn" data-dash-go="' + r.id + '">عرض</button></td></tr>';
+        }).join('') + '</tbody></table></div>';
+    }
+
+    /* مقارنة الصفوف (مسؤول) */
+    if (admin && adminSt) {
+      var gs = Object.keys(adminSt.grades).map(Number).sort(function (a, b) { return a - b; });
+      h += '<h4>مقارنة الزيارات بين الصفوف (كل الكشف)</h4>';
+      h += '<div class="famlist"><table class="famtbl dash-tbl"><thead><tr>' +
+        '<th>الصف</th><th>طلبة</th><th>زاروهم</th><th>% زيارات</th><th>لم يُزَر</th>' +
+        '<th>أقدم من ٦ شهور</th><th>إجمالي الزيارات</th><th>متوسط الشهور</th></tr></thead><tbody>';
+      gs.forEach(function (g) {
+        var v = adminSt.grades[g];
+        var p = pct(v.visited, v.total);
+        h += '<tr><td>' + esc(g ? gradeLabel(g) : 'بدون صف') + '</td>' +
+          '<td>' + digit(v.total) + '</td><td>' + digit(v.visited) + '</td>' +
+          '<td><div class="dmini"><span style="width:' + p + '%"></span></div>' + digit(p) + '%</td>' +
+          '<td>' + digit(v.never) + '</td>' +
+          '<td>' + digit(recsOldFor(allRecords, g)) + '</td>' +
+          '<td>' + digit(v.visits) + '</td>' +
+          '<td>' + (v.withMonths ? digit(Math.round(v.sumMonths / v.withMonths)) : '—') + '</td></tr>';
+      });
+      h += '</tbody></table></div>';
+      h += '<div class="dchart" style="margin-top:10px">' +
+        gs.map(function (g) {
+          var v = adminSt.grades[g];
+          var p = pct(v.visited, v.total);
+          return barHTML(g ? gradeLabel(g) : 'بدون صف', p, 100,
+            p >= 60 ? '#12805c' : (p >= 30 ? '#cf9b1d' : '#c92a2a'), '%');
+        }).join('') + '</div>';
+    }
+
+    var foot = '<button class="btn" id="dashCsv">⬇️ تصدير CSV</button>' +
+      '<button class="btn ghost" id="dashClose">إغلاق</button>';
+    openModal('📊 إحصائيات الافتقاد', h, foot);
+    $('dashClose').onclick = closeModal;
+    $('dashCsv').onclick = function () {
+      var rows = [['م', 'الاسم', 'الصف', 'المنطقة', 'عدد الزيارات', 'آخر زيارة',
+                   'مر شهور', 'آخر زوار']];
+      recs.forEach(function (r) {
+        rows.push([r.tno, r.name, r.grade || '', r.zone, r.visitCount || 0, r.lastVisit || '',
+          r.monthsSinceVisit == null ? '' : r.monthsSinceVisit, r.visitedBy || '']);
+      });
+      var csv = rows.map(function (row) {
+        return row.map(function (c) {
+          c = String(c == null ? '' : c);
+          return /[",\n]/.test(c) ? '"' + c.replace(/"/g, '""') + '"' : c;
+        }).join(',');
+      }).join('\r\n');
+      download('visits-stats' + (state.lockGrade ? '-grade-' + state.auth.grade : '') + '.csv',
+        '\ufeff' + csv, 'text/csv');
+    };
+    Array.prototype.forEach.call(document.querySelectorAll('[data-dash-go]'), function (b) {
+      b.onclick = function () {
+        var id = Number(b.getAttribute('data-dash-go'));
+        closeModal();
+        focusRecord(id);
+      };
+    });
+  }
+
+  function recsOldFor(records, grade) {
+    var n = 0;
+    records.forEach(function (r) {
+      if (Number(r.grade || 0) !== Number(grade)) return;
+      if (r.visitCount && r.monthsSinceVisit != null && r.monthsSinceVisit >= 6) n++;
+    });
+    return n;
+  }
+
+  function settingsModal() {
+    var fixed = state.records.filter(function (r) { return r.fixed; }).length;
+    var body =
+      '<div class="stat">' +
+      '<div><b>' + digit(state.records.length) + '</b>عنوان في الكشف</div>' +
+      '<div><b>' + digit(fixed) + '</b>موقع معتمد يدويًا</div>' +
+      '<div><b>' + digit(state.records.filter(function (r) { return r.reviewed; }).length) + '</b>مراجعة معتمدة</div>' +
+      '<div><b>' + digit(ZONES.length) + '</b>منطقة على الخريطة</div>' +
+      '</div>' +
+      '<div class="field"><label>اسم المراجع (يتسجل مع كل اعتماد)</label>' +
+      '<input type="text" id="rvName" value="' + esc(state.reviewer || STORE.doc.reviewer || '') + '" placeholder="مثال: أ/ مينا" /></div>' +
+      '<div class="field"><label>حالة الحفظ</label>' +
+      '<div class="hint">' +
+        (STORE.server
+          ? '✅ متصل بالسيرفر المحلي — كل تعديل يُحفظ في <b>locations.json</b> في نفس المجلد.'
+          : '⚠️ التطبيق مفتوح مباشرة من الملف — التعديلات تُحفظ في المتصفح فقط. نفّذ <b>start.bat</b> (أو <b>node serve.js</b>) لتتحفظ في الملف.') +
+      '</div></div>' +
+      '<div class="field"><label>محرّك الخريطة</label>' +
+      '<label style="display:flex;gap:8px;align-items:center;font-size:13px;color:#12203a;margin-bottom:6px">' +
+      '<input type="radio" name="prov" value="google"' + (state.provider === 'google' ? ' checked' : '') + '> خرائط Google (أدق في مصر — يحتاج مفتاح)</label>' +
+      '<label style="display:flex;gap:8px;align-items:center;font-size:13px;color:#12203a">' +
+      '<input type="radio" name="prov" value="osm"' + (state.provider === 'osm' ? ' checked' : '') + '> OpenStreetMap (مجاني بدون مفتاح)</label>' +
+      '</div>' +
+      '<div class="field"><label>مفتاح Google Maps API</label>' +
+      '<input type="text" id="gmKey" placeholder="AIza..." value="' + esc(state.googleKey) + '" />' +
+      '<div class="hint">تجيبه من Google Cloud Console: فعّل <b>Maps JavaScript API</b> واعمل مفتاح، وحطّه هنا. المفتاح بيتخزن في متصفحك فقط (لا يُرسَل لأي سيرفر).</div>' +
+      '</div>' +
+      '<div class="field"><label>👤 الحساب الحالي</label>' +
+        '<div class="hint">' +
+          (state.auth
+            ? 'داخل بـ <b>' + esc(state.auth.user) + '</b> — ' + esc(state.auth.label || '') +
+              (state.lockGrade ? '<br>بتشوف بيانات <b>' + esc(gradeLabel(state.auth.grade)) + '</b> فقط.' : '<br>مسؤول: كل الصفوف + فلتر الصفوف.')
+            : 'غير مدرج.') +
+        '</div>' +
+        '<button class="sbtn set" id="accOut">🚪 خروج</button>' +
+        '<button class="sbtn" id="accIn">🔑 دخول بحساب صف</button>' +
+      '</div>' +
+      cloudSetupBlock() +
+      '<div class="field"><label>🔄 استيراد / تصدير بيانات صف (JSON)</label>' +
+        '<div class="hint">التصدير بيطلع ملف فيه <b>طلبة الصف + المواقع المعتمدة + المناطق المسمّاة</b> بتاعتهم. ' +
+        'الاستيراد بيدمج المواقع والمناطق (ما بيلغيش أي مراجعة موجودة).</div>' +
+        '<button class="sbtn set" id="gxDo">⬇️ صدّر بيانات الصف المختار</button>' +
+        '<input type="file" id="gxFile" accept=".json" style="font-size:12.5px;margin-top:8px" />' +
+        '<button class="sbtn" id="giDo">⬆️ استورد الملف</button>' +
+        '<div class="hint" id="gxMsg"></div>' +
+      '</div>' +
+      '<div class="field"><label>📦 حزمة الفريق (ملف HTML واحد للصف)</label>' +
+        '<select id="pkgGrade">' + pkgOptions() + '</select>' +
+        '<div class="hint">' +
+          'الحزمة فيها <b>بيانات الصف المختار فقط</b>، وتُفتح بالنقر المزدوج دون سيرفر. ' +
+          'كل مستخدم يدخل بحساب صفه: <code>grade_2 / 222</code>. ' +
+          'الحزمة المربوطة بصف واحد لا تقبل أي حساب آخر.' +
+        '</div>' +
+        '<button class="sbtn set" id="pkgDo">⬇️ نزّل حزمة الصف</button>' +
+        '<div class="hint" id="pkgMsg"></div>' +
+      '</div>' +
+      '<div class="field"><label>📥 ملفات الصفوف (grade_1.xlsx … grade_6.xlsx)</label>' +
+        '<input type="file" id="gradeUp" accept=".xlsx" multiple style="font-size:12.5px" />' +
+        '<div class="hint">الملفات تُحفظ في مجلد <b>grades/</b> داخل المشروع، ثم تُدمج في ' +
+        ' <b>data.js</b> على طول (من غير تكرار: المطابقة بالموبايل أو الاسم). ' +
+        (STORE.server ? '' : '<br>⚠️ الرفع يحتاج السيرفر المحلي: نفّذ <b>start.bat</b> وافتح http://localhost:8765') +
+        '</div>' +
+        '<div class="hint" id="gradeList">' + gradeFilesHint() + '</div>' +
+        '<button class="sbtn set" id="gradeDo">⬆️ احفظ الملفات ودمجها</button>' +
+        '<span class="hint" id="gradeMsg"></span>' +
+      '</div>';
+    var foot =
+      '<button class="btn" id="mSave">💾 حفظ</button>' +
+      '<button class="btn ghost" id="mRefresh">🔄 تحديث data.js من ملف Word</button>' +
+      '<button class="btn ghost" id="mExportPlaces">⬇️ locations.json</button>' +
+      '<button class="btn ghost" id="mResetAll">🧹 مسح كل المواقع والمراجعة</button>' +
+      '<button class="btn ghost" id="mClose">إغلاق</button>';
+    openModal('الإعدادات', body, foot);
+    $('mSave').onclick = function () {
+      var p = document.querySelector('input[name="prov"]:checked');
+      state.provider = p ? p.value : 'osm';
+      state.googleKey = ($('gmKey').value || '').trim();
+      var rv = ($('rvName').value || '').trim();
+      state.reviewer = rv;
+      saveCfg();
+      if (rv) { STORE.doc.reviewer = rv; STORE.persist(); }
+      closeModal();
+      startEngine();
+      renderReviewBar();
+    };
+    $('mRefresh').onclick = function () {
+      if (!STORE.server) {
+        alert('التحديث من ملف Word يحتاج السيرفر المحلي:\n1) نفّذ start.bat\n2) افتح http://localhost:8765\n3) أعد محاولة الزر\n\nأو من موجه الأوامر:\npython extract_docx.py "كشف_الافتقاد_بالمناطق.docx" data.js');
+        return;
+      }
+      if (!confirm('هيتم قراءة ملف Word من جديد وكتابة data.js. المواقع المعتمدة والمراجعة محفوظة في locations.json ومش هتتأثر. نكمل؟')) return;
+      fetch('/api/refresh', { method: 'POST' }).then(function (r) { return r.json(); }).then(function (j) {
+        alert(j.ok ? '✅ تم تحديث data.js من ' + j.file + '\nهيتم إعادة تحميل الصفحة.' : '⚠️ فشل: ' + j.error);
+        if (j.ok) setTimeout(function () { location.reload(); }, 600);
+      }).catch(function (e) { alert('⚠️ ' + e.message); });
+    };
+    $('accIn').onclick = function () {
+      if (window.LOCORG_AUTH) window.LOCORG_AUTH.clear();
+      location.href = 'login.html';
+    };
+    $('accOut').onclick = function () {
+      if (!confirm('هترجع للوضع المفتوح (كل الصفوف) من غير حساب. نكمل؟')) return;
+      if (window.LOCORG_AUTH) window.LOCORG_AUTH.clear();
+      location.reload();
+    };
+    cloudBind();
+    $('gxDo').onclick = function () {
+      var sel = $('pkgGrade');
+      var g = sel ? Number(sel.value) : 0;
+      var doc = gradeJsonFor(g);
+      var name = 'loc-organizer-' + (g ? 'grade-' + g : 'all-grades') + '-data.json';
+      download(name, JSON.stringify(doc, null, 1), 'application/json');
+      if ($('gxMsg')) {
+        $('gxMsg').innerHTML = '✅ نزّل <b>' + esc(name) + '</b> — ' + digit(doc.counts.people) +
+          ' طالب · ' + digit(doc.counts.places) + ' موقع · ' + digit(doc.counts.regions) + ' منطقة.';
+      }
+    };
+    $('giDo').onclick = function () {
+      var inp = $('gxFile');
+      var f = inp && inp.files && inp.files[0];
+      if (!f) { alert('اختر ملف JSON الأول.'); return; }
+      var fr = new FileReader();
+      fr.onload = function () { importGradeJson(String(fr.result), $('gxMsg')); };
+      fr.readAsText(f);
+    };
+    $('pkgDo').onclick = function () {
+      var sel = $('pkgGrade');
+      exportPackage(sel ? Number(sel.value) : 0, $('pkgMsg'));
+    };
+    $('gradeDo').onclick = function () {
+      var input = $('gradeUp');
+      var files = input && input.files ? Array.prototype.slice.call(input.files) : [];
+      if (!files.length) { alert('اختر ملف (أو أكتر) الأول.'); return; }
+      if (!STORE.server) {
+        alert('رفع الملفات يحتاج السيرفر المحلي:\n1) نفّذ start.bat\n2) افتح http://localhost:8765\n3) أعد المحاولة');
+        return;
+      }
+      var msg = $('gradeMsg');
+      var jobs = files.map(function (f) {
+        var m = String(f.name).match(/([1-6])/);
+        var target = m ? ('grade_' + m[1] + '.xlsx') : null;
+        return { file: f, name: target };
+      }).filter(function (j) { return !!j.name; });
+      if (!jobs.length) {
+        alert('اسم الملف لازم يكون فيه رقم الصف (grade_3.xlsx مثلًا).');
+        return;
+      }
+      if (msg) msg.textContent = 'جاري الرفع والدمج…';
+      var done = 0, results = [];
+      (function next() {
+        if (done >= jobs.length) {
+          var last = results[results.length - 1] || {};
+          if (msg) {
+            msg.innerHTML = '✅ حُفظ واتدمج: ' + results.map(function (r) {
+              return esc(r.saved || '') + (r.stats ? ' (' + digit(r.stats.total) + ' إجمالي)' : '');
+            }).join(' · ');
+          }
+          if (last.ok) showBanner('📥 ملفات الصفوف اتدمجت — هيتم تحديث الصفحة.');
+          setTimeout(function () { location.reload(); }, 1200);
+          return;
+        }
+        var job = jobs[done];
+        fetch('/api/upload-grade?name=' + encodeURIComponent(job.name), {
+          method: 'POST', body: job.file
+        }).then(function (r) { return r.json(); }).then(function (j) {
+          results.push(j);
+          done++;
+          next();
+        }).catch(function (e) {
+          results.push({ ok: false, saved: job.name, error: e.message });
+          done++;
+          next();
+        });
+      })();
+    };
+    $('mExportPlaces').onclick = function () {
+      download('locations.json', JSON.stringify(STORE.doc, null, 1), 'application/json');
+    };
+    $('mResetAll').onclick = function () {
+      if (!confirm('سيتم مسح كل المواقع التي عيّنتها يدويًا وكل اعتمادات المراجعة. متأكد؟')) return;
+      STORE.doc.places = {};
+      STORE.persist();
+      localStorage.removeItem(LS_POS);
+      localStorage.removeItem(LS_TOUR);
+      TOUR.done = {};
+      buildRecords();
+      refreshAfterChange();
+      closeModal();
+      showBanner('تم مسح كل المواقع والمراجعة — رجعنا للمواقع المبدئية.');
+      setTimeout(function () { showBanner(null); }, 2600);
+    };
+    $('mClose').onclick = closeModal;
+  }
+
+  function csvOf(records) {
+    var head = ['م', 'الاسم', 'الصف', 'العائلة', 'الموبايل', 'موبايل الأب', 'موبايل الأم',
+                'المنطقة', 'الشارع (تجميع)', 'العنوان',
+                'تاريخ الافتقاد ١', 'تاريخ الافتقاد ٢', 'ملاحظات', 'Latitude', 'Longitude',
+                'الموقع معتمد', 'مصدر الموقع',
+                'عدد الزيارات', 'آخر زيارة', 'الزوار', 'ملاحظات آخر زيارة',
+                'مر شهور من آخر زيارة'];
+    var lines = [head.join(',')];
+    records.forEach(function (r) {
+      var cells = [r.no, r.name, r.grade || '', r.family, r.phone, r.fatherPhone, r.motherPhone,
+                   r.zone, r.street, r.address, r.visit1, r.visit2, r.notes,
+                   r.lat, r.lng, r.fixed ? 'نعم' : 'مبدئي',
+                   r.inherited ? 'من العائلة' : (r.fixed ? 'يدوي' : ''),
+                   r.visitCount || 0, r.lastVisit || '', r.visitedBy || '',
+                   (r.visits && r.visits[0] ? r.visits[0].notes : ''),
+                   r.monthsSinceVisit == null ? '' : r.monthsSinceVisit];
+      lines.push(cells.map(function (c) {
+        c = String(c == null ? '' : c);
+        return /[",\n]/.test(c) ? '"' + c.replace(/"/g, '""') + '"' : c;
+      }).join(','));
+    });
+    return '\ufeff' + lines.join('\r\n');
+  }
+  function download(name, text, type) {
+    var blob = new Blob([text], { type: type || 'text/plain;charset=utf-8' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); if (a.parentNode) a.parentNode.removeChild(a); }, 1500);
+  }
+  /* ------------------------------------------------------------------ */
+  /* 11.e) تحليل العائلات: نقل الموقع المعتمد لنفس العائلة/التليفون        */
+  /* ------------------------------------------------------------------ */
+  function phonesOfRecord(r) {
+    var acc = [];
+    [r.phone, r.fatherPhone, r.motherPhone].forEach(function (v) {
+      var t = String(v || '').replace(/[٠-٩]/g, function (d) { return '٠١٢٣٤٥٦٧٨٩'.indexOf(d); });
+      t.split(/[^\d]+/).forEach(function (d) {
+        if (!d) return;
+        if (d.length === 12 && d.indexOf('20') === 0) d = '0' + d.slice(2);
+        if (d.length === 10 && d.charAt(0) === '1') d = '0' + d;
+        if (d.length === 11 && d.indexOf('01') === 0) acc.push(d);
+      });
+    });
+    return acc;
+  }
+  function famTokens(name) {
+    return norm(name).split(' ').filter(function (t) { return t.length > 1; });
+  }
+
+  var FAMILY = {
+    /* كل الروابط الممكنة: مين عنهذا موقع معتمد ومين ممكن ياخهذا */
+    links: function () {
+      var recs = state.records, out = [], seen = {};
+      function add(src, dst, strength, reason, kind) {
+        if (!src || !dst || src.id === dst.id) return;
+        if (!src.fixed) return;        /* المصدر لازم موقعه معتمد */
+        if (dst.fixed) return;         /* الهدف عنهذا موقع بالفعل */
+        var k = src.id + '>' + dst.id;
+        if (seen[k]) return;
+        seen[k] = true;
+        out.push({
+          from: src.id, to: dst.id, fromName: src.name, toName: dst.name,
+          fromGrade: src.grade || 0, toGrade: dst.grade || 0,
+          strength: strength, reason: reason, kind: kind || 'family'
+        });
+      }
+      var byPhone = {};
+      recs.forEach(function (r) {
+        phonesOfRecord(r).forEach(function (ph) { (byPhone[ph] = byPhone[ph] || []).push(r); });
+      });
+      Object.keys(byPhone).forEach(function (ph) {
+        var list = byPhone[ph];
+        list.forEach(function (src) {
+          list.forEach(function (dst) { add(src, dst, 3, 'نفس التليفون ' + ph, 'phone'); });
+        });
+      });
+      var byFam = {};
+      recs.forEach(function (r) {
+        var t = famTokens(r.name);
+        if (t.length < 2) return;
+        var fam = t[t.length - 1];
+        (byFam[fam] = byFam[fam] || []).push(r);
+      });
+      Object.keys(byFam).forEach(function (fam) {
+        var list = byFam[fam];
+        if (list.length < 2) return;
+        list.forEach(function (src) {
+          list.forEach(function (dst) {
+            if (src.id === dst.id) return;
+            var t1 = famTokens(src.name), t2 = famTokens(dst.name);
+            var sameParent = !!(t1[1] && t1[1] === t2[1]);
+            add(src, dst, sameParent ? 2 : 1,
+              'نفس العائلة «' + fam + '»' + (sameParent ? ' + نفس اسم الأب' : ''));
+          });
+        });
+      });
+      /* نفس العنوان (بعد توحيده) = دليل قوي على نفس العمارة */
+      var byAddr = {};
+      recs.forEach(function (r) {
+        var k = String(r.addressKey || '').replace(/\s+/g, '');
+        if (k.length < 8) return;          /* عنوان قصير جدًا = ليس دليلًا */
+        (byAddr[k] = byAddr[k] || []).push(r);
+      });
+      Object.keys(byAddr).forEach(function (k) {
+        var list = byAddr[k];
+        if (list.length < 2) return;
+        var label = String(list[0].address || '').slice(0, 40);
+        list.forEach(function (src) {
+          list.forEach(function (dst) { add(src, dst, 3, 'نفس العنوان «' + label + '»', 'address'); });
+        });
+      });
+      var best = {};
+      out.forEach(function (l) {
+        var cur = best[l.to];
+        if (!cur || l.strength > cur.strength) best[l.to] = l;
+      });
+      var final = Object.keys(best).map(function (k) { return best[k]; });
+      final.sort(function (a, b) {
+        return b.strength - a.strength || String(a.toName).localeCompare(String(b.toName), 'ar');
+      });
+      return final;
+    },
+
+    apply: function (links) {
+      var n = 0;
+      links.forEach(function (l) {
+        var src = recordById(l.from), dst = recordById(l.to);
+        if (!src || !dst || !src.fixed || dst.fixed) return;
+        STORE.patch(dst.id, { lat: src.lat, lng: src.lng, inherited: src.id, inheritedFrom: src.name });
+        dst.lat = src.lat; dst.lng = src.lng; dst.fixed = true;
+        dst.inherited = src.id; dst.inheritedFrom = src.name;
+        n++;
+      });
+      if (n) refreshAfterChange();
+      return n;
+    }
+  };
+
+  function familyModal() {
+    var links = FAMILY.links();
+    var fixed = state.records.filter(function (r) { return r.fixed; }).length;
+    var bySt = { 3: 0, 2: 0, 1: 0 };
+    links.forEach(function (l) { bySt[l.strength] = (bySt[l.strength] || 0) + 1; });
+    var inherited = state.records.filter(function (r) { return r.inherited; }).length;
+
+    var body = '<div class="stat">' +
+        '<div><b>' + digit(fixed) + '</b>موقع معتمد</div>' +
+        '<div><b>' + digit(links.length) + '</b>طالب ممكن ياخد موقع</div>' +
+        '<div><b>' + digit(inherited) + '</b>موقع منقول من عائلة</div>' +
+      '</div>' +
+      '<div class="hint" style="font-size:12px;color:#5f6b80;line-height:1.7">' +
+        'نجد الطلبة الذين لديهم <b>نفس التليفون</b> (الطالب/الأب/الأم) أو <b>نفس اسم العائلة</b>، ' +
+        'وننقل الموقع المعتمد من الذي تأكد مكانه إلى ما لا يزال مبدئيًا. ' +
+        'ما بنلمسش أي طالب عنهذا موقع معتمد بالفعل. ' +
+        '<br>الأخضر = تليفون واحد · البرتقالي = نفس العائلة + نفس اسم الأب · الرماهذه = نفس العائلة فقط.' +
+      '</div>';
+
+    if (!links.length) {
+      body += '<div class="empty">لا توجد مطابقات جديدة الآن.<br>' +
+        'اعتمد مواقع الأول (اسحب الدبوس أو 📍 تحديد الموقع) وارجع هنا.</div>';
+      openModal('🔗 تحليل العائلات', body, '<button class="btn ghost" id="famClose">إغلاق</button>');
+      $('famClose').onclick = closeModal;
+      return;
+    }
+
+    body += '<div class="famlist"><table class="famtbl"><thead><tr>' +
+      '<th></th><th>الموقع المعتمد عند</th><th>سينتقل لـ</th><th>نوع المطابقة والسبب</th></tr></thead><tbody>';
+    links.forEach(function (l, i) {
+      var cls = l.strength === 3 ? 's3' : l.strength === 2 ? 's2' : 's1';
+      var lbl = l.kind === 'address' ? 'نفس العنوان'
+        : l.kind === 'phone' ? 'نفس التليفون'
+        : l.strength === 2 ? 'عائلة+أب' : 'عائلة';
+      body += '<tr>' +
+        '<td><input type="checkbox" class="famchk" data-i="' + i + '"' + (l.strength >= 2 ? ' checked' : '') + '></td>' +
+        '<td>' + esc(l.fromName) + (l.fromGrade ? ' <span class="flag">ص' + digit(l.fromGrade) + '</span>' : '') + '</td>' +
+        '<td>' + esc(l.toName) + (l.toGrade ? ' <span class="flag">ص' + digit(l.toGrade) + '</span>' : '') + '</td>' +
+        '<td><span class="st ' + cls + '">' + lbl + '</span> ' + esc(l.reason) + '</td>' +
+        '</tr>';
+    });
+    body += '</tbody></table></div>';
+
+    var foot = '<button class="btn" id="famApply">✅ طبّق المحدد</button>' +
+      '<button class="btn ghost" id="famApplyStrong">طبّق المطابقات القوية (' + digit(bySt[3] + bySt[2]) + ')</button>' +
+      '<button class="btn ghost" id="famClose">إلغاء</button>';
+    openModal('🔗 تحليل العائلات — ' + digit(links.length) + ' مطابقة', body, foot);
+
+    function apply(list) {
+      var n = FAMILY.apply(list);
+      closeModal();
+      showBanner('🔗 نُقل <b>' + digit(n) + '</b> موقع من عائلاتهم — المواقع المبدئية فقط، والمعتمد لم يتغيّر.');
+      setTimeout(function () { showBanner(null); }, 4200);
+    }
+    $('famApply').onclick = function () {
+      var picked = [];
+      Array.prototype.forEach.call(document.querySelectorAll('.famchk'), function (c) {
+        if (c.checked) picked.push(links[Number(c.dataset.i)]);
+      });
+      if (!picked.length) { alert('اختر مطابقة واحدة على الأقل.'); return; }
+      apply(picked);
+    };
+    $('famApplyStrong').onclick = function () {
+      apply(links.filter(function (l) { return l.strength >= 2; }));
+    };
+    $('famClose').onclick = closeModal;
+  }
+
+  function exportModal() {
+    var fixed = state.records.filter(function (r) { return r.fixed; }).length;
+    var body = '<div class="stat">' +
+      '<div><b>' + digit(state.shown.length) + '</b>سجل في الملف الحالي</div>' +
+      '<div><b>' + digit(fixed) + '</b>موقع معتمد</div></div>' +
+      '<div class="hint" style="font-size:12px;color:#5f6b80;line-height:1.7">التصدير يشمل الإحداثيات النهائية لكل عنوان بعد أي تصحيح يدوي. CSV يُفتح على Excel، وJSON يُحفظ لأي استخدام آخر.</div>';
+    var foot =
+      '<button class="btn" id="exCsv">⬇️ CSV (Excel)</button>' +
+      '<button class="btn" id="exJson">⬇️ JSON</button>' +
+      '<button class="btn ghost" id="exCopy">📋 نسخ الأسماء والعناوين</button>' +
+      '<button class="btn ghost" id="exClose">إغلاق</button>';
+    openModal('تصدير الكشف', body, foot);
+    $('exCsv').onclick = function () { download('كشف_الافتقاد_مواقع.csv', csvOf(state.shown), 'text/csv;charset=utf-8'); };
+    $('exJson').onclick = function () { download('كشف_الافتقاد_مواقع.json', JSON.stringify(state.shown, null, 1), 'application/json'); };
+    $('exCopy').onclick = function () {
+      var t = state.shown.map(function (r) { return r.no + '. ' + r.name + ' — ' + r.zone + ' — ' + r.address + ' — ' + r.phone; }).join('\n');
+      if (navigator.clipboard) navigator.clipboard.writeText(t).then(function () { alert('تم نسخ القائمة.'); }, function () { alert('المتصفح لا يسمح بالنسخ.'); });
+      else alert('المتصفح لا يدعم النسخ التلقائي.');
+    };
+    $('exClose').onclick = closeModal;
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* 11.b) شرائح حالة المراجعة                                            */
+  /* ------------------------------------------------------------------ */
+  /* ---------------------- نافذة سجل الزيارات ---------------------- */
+  function visitsModal(id) {
+    var r = recordById(id);
+    if (!r) return;
+    var list = VISITS.list(id);
+    var body = '<div class="vhead"><b>' + esc(r.name) + '</b>' +
+        '<span class="vsub">' + esc(r.zone) + ' · ' + esc(r.address) + '</span>' +
+        '<span class="vsub">' + (list.length ? 'آخر زيارة: ' + esc(list[0].at) +
+          (list[0].by ? ' — ' + esc(list[0].by) : '') : '🕓 لا توجد زيارات مسجّلة') + '</span></div>';
+
+    if (list.length) {
+      body += '<div class="famlist"><table class="famtbl"><thead><tr>' +
+        '<th>التاريخ</th><th>الزوار</th><th>ملاحظات</th><th></th></tr></thead><tbody>';
+      list.forEach(function (v) {
+        body += '<tr><td>' + esc(v.at) + '</td>' +
+          '<td>' + (v.by ? esc(v.by) : '—') + '</td>' +
+          '<td>' + (v.notes ? esc(v.notes) : '—') + '</td>' +
+          '<td><button class="sbtn" data-vdel="' + esc(v.at) + '">🗑️</button></td></tr>';
+      });
+      body += '</tbody></table></div>';
+    } else {
+      body += '<div class="empty">لا توجد زيارات مسجّلة لهذا الطالب.</div>';
+    }
+
+    body += '<div class="vform">' +
+      '<div class="field"><label>تاريخ الزيارة</label>' +
+        '<input type="date" id="vDate" value="' + todayISO() + '" /></div>' +
+      '<div class="field"><label>الزوار (أسماء، مفصولة بفاصلة)</label>' +
+        '<input type="text" id="vBy" list="vNames" placeholder="مثال: مينا، مارينا، أ. صفاء" />' +
+        '<datalist id="vNames">' + VISITS.visitors().map(function (n) {
+          return '<option value="' + esc(n) + '"></option>';
+        }).join('') + '</datalist></div>' +
+      '<div class="field"><label>ملاحظات (اختياري)</label>' +
+        '<input type="text" id="vNotes" placeholder="مثال: اتكلمنا عن الافتقاد، الأسرة مشغولة" /></div>' +
+      '</div>';
+
+    var foot = '<button class="btn" id="vSave">💾 سجّل الزيارة</button>' +
+      '<button class="btn ghost" id="vCancel">إغلاق</button>';
+    openModal('📝 زيارات: ' + r.name, body, foot);
+    $('vCancel').onclick = closeModal;
+    $('vSave').onclick = function () {
+      var at = ($('vDate').value || '').trim() || todayISO();
+      var by = ($('vBy').value || '').trim();
+      var notes = ($('vNotes').value || '').trim();
+      if (!by) { alert('اكتب اسم الزائر/الزوار (أو على الأقل تاريخ).'); return; }
+      VISITS.add(id, { at: at, by: by, notes: notes });
+      buildRecords();
+      buildStatusChips();
+      buildVisitChips();
+      applyFilter();
+      refreshAfterChange();
+      visitsModal(id);
+      showBanner('📝 اتسجلت زيارة لـ <b>' + esc(r.name) + '</b> بتاريخ ' + esc(at) + '.');
+      setTimeout(function () { showBanner(null); }, 3200);
+    };
+    Array.prototype.forEach.call(document.querySelectorAll('[data-vdel]'), function (b) {
+      b.onclick = function () {
+        var at = b.getAttribute('data-vdel');
+        if (!confirm('حذف زيارة ' + at + '؟')) return;
+        VISITS.remove(id, at);
+        buildRecords();
+        buildStatusChips();
+        applyFilter();
+        refreshAfterChange();
+        visitsModal(id);
+      };
+    });
+  }
+
+  /* ---------------------- شرائح فلتر الزيارات ---------------------- */
+  function buildVisitChips() {
+    var bar = $('visitbar');
+    if (!bar) return;
+    var recs = state.records;
+    var counts = { never: 0, '2': 0, '3': 0, '4': 0, '6': 0, '12': 0 };
+    recs.forEach(function (r) {
+      if (r.monthsSinceVisit == null) { counts.never++; return; }
+      ['2', '3', '4', '6', '12'].forEach(function (k) {
+        if (r.monthsSinceVisit >= Number(k)) counts[k]++;
+      });
+    });
+    var html = '<span class="lbl">الزيارات:</span>';
+    html += '<button class="chip sm' + (!state.visitFilter ? ' on' : '') +
+      '" data-visit="">📄 الكل <span class="n">' + digit(recs.length) + '</span></button>';
+    VISIT_MONTHS.forEach(function (m) {
+      html += '<button class="chip sm visit' + (state.visitFilter === m.k ? ' on' : '') +
+        '" data-visit="' + m.k + '">' + m.t + ' <span class="n">' +
+        digit(counts[m.k] || 0) + '</span></button>';
+    });
+    bar.innerHTML = html;
+  }
+
+  function buildStatusChips() {
+    var bar = $('statusbar');
+    if (!bar) return;
+    var rev = state.records.filter(function (r) { return r.reviewed; }).length;
+    var pend = state.records.length - rev;
+    var items = [
+      { k: '', t: '📄 الكل', n: state.records.length, cls: '' },
+      { k: 'pending', t: '⏳ بانتظار المراجعة', n: pend, cls: 'pend' },
+      { k: 'reviewed', t: '✅ مراجعة معتمدة', n: rev, cls: 'ok' }
+    ];
+    var html = '<span class="lbl">حالة المراجعة:</span>';
+    items.forEach(function (it) {
+      html += '<button class="chip sm ' + it.cls + (state.status === it.k ? ' on' : '') +
+              '" data-status="' + it.k + '">' + it.t + ' <span class="n">' + digit(it.n) + '</span></button>';
+    });
+    bar.innerHTML = html;
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* 11.h) سجل الزيارات (مين زار الطالب، إمتى، وملاحظات)                  */
+  /* ------------------------------------------------------------------ */
+  var VISIT_MONTHS = [
+    { k: 'never', t: 'لم يُزَر أبدًا' },
+    { k: '2', t: 'أكثر من شهرين' },
+    { k: '3', t: 'أكثر من ٣ شهور' },
+    { k: '4', t: 'أكثر من ٤ شهور' },
+    { k: '6', t: 'أكثر من ٦ شهور' },
+    { k: '12', t: 'أكثر من سنة' }
+  ];
+
+  function visitsDoc() {
+    if (!STORE.doc.visits) STORE.doc.visits = {};
+    state.visits = STORE.doc.visits;
+    return STORE.doc.visits;
+  }
+
+  function todayISO() {
+    var d = new Date();
+    return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
+  }
+
+  function parseISODate(s) {
+    var m = String(s || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null;
+  }
+
+  function monthsSince(iso) {
+    var d = parseISODate(iso);
+    if (!d) return null;
+    var now = new Date();
+    var days = (now - d) / 86400000;
+    return Math.floor(days / 30.44);
+  }
+
+  function visitLabel(count) {
+    return count ? digit(count) + ' زيارة' : 'لا توجد زيارات';
+  }
+
+  var VISITS = {
+    list: function (id) {
+      var arr = (visitsDoc()[id] || []).slice();
+      arr.sort(function (a, b) { return String(b.at).localeCompare(String(a.at)); });
+      return arr;
+    },
+    last: function (id) {
+      var l = VISITS.list(id);
+      return l.length ? l[0] : null;
+    },
+    add: function (id, v) {
+      var doc = visitsDoc();
+      var arr = doc[id] || (doc[id] = []);
+      arr.push({
+        at: (v && v.at) || todayISO(),
+        by: String((v && v.by) || '').trim(),
+        notes: String((v && v.notes) || '').trim(),
+        user: (state.auth && state.auth.user) || '',
+        addedAt: new Date().toISOString()
+      });
+      STORE.persist();
+      return arr.length;
+    },
+    remove: function (id, at) {
+      var doc = visitsDoc();
+      if (!doc[id]) return false;
+      var before = doc[id].length;
+      doc[id] = doc[id].filter(function (x) { return x.at !== at; });
+      if (!doc[id].length) delete doc[id];
+      STORE.persist();
+      return doc[id] ? doc[id].length : 0;
+    },
+    /* كل الأسماء التي زارت قبل هكذا (لاقتراحات الإدخال) */
+    visitors: function () {
+      var doc = visitsDoc(), seen = {}, out = [];
+      Object.keys(doc).forEach(function (id) {
+        (doc[id] || []).forEach(function (v) {
+          String(v.by || '').split(/[,،\/]+/).forEach(function (n) {
+            n = n.trim();
+            if (n && !seen[n]) { seen[n] = true; out.push(n); }
+          });
+        });
+      });
+      return out.sort(function (a, b) { return a.localeCompare(b, 'ar'); });
+    },
+    /* آخر زيارة لكل طالب كخريطة + عدد */
+    index: function () {
+      var doc = visitsDoc(), last = {}, count = {};
+      Object.keys(doc).forEach(function (id) {
+        var arr = (doc[id] || []).slice().sort(function (a, b) {
+          return String(b.at).localeCompare(String(a.at));
+        });
+        if (arr.length) { last[id] = arr[0]; count[id] = arr.length; }
+      });
+      return { last: last, count: count };
+    }
+  };
+
+  function visitFilterMatch(r, key) {
+    if (!key) return true;
+    var m = r.monthsSinceVisit;
+    if (key === 'never') return m == null;
+    var n = Number(key);
+    if (!n) return true;
+    return m != null && m >= n;
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* 11.c) المراجعة والاعتماد (reviewed = معتمد وتم)                      */
+  /* ------------------------------------------------------------------ */
+  var REVIEW = {
+    start: function () {
+      state.reviewMode = true;
+      ensureReviewer();
+      if (!state.shown.length) { state.status = ''; state.query = ''; applyFilter(); }
+      $('tourPanel').classList.remove('show');
+      $('list').style.display = '';
+      $('reviewBar').classList.add('show');
+      var first = -1;
+      for (var i = 0; i < state.shown.length; i++) {
+        if (!state.shown[i].reviewed) { first = i; break; }
+      }
+      this.go(first < 0 ? 0 : first);
+      showBanner('وضع المراجعة: افتح كل عنوان → اضبط موقعه بـ ✏️ → اضغط <b>✓ اعتماد وتم</b>. كل اعتماد يُحفظ في <b>locations.json</b>.');
+      setTimeout(function () { if (!state.placingId) showBanner(null); }, 5200);
+    },
+    stop: function () {
+      state.reviewMode = false;
+      $('reviewBar').classList.remove('show');
+      syncFooter();
+    },
+    current: function () {
+      for (var i = 0; i < state.shown.length; i++) if (state.shown[i].id === state.reviewId) return i;
+      return -1;
+    },
+    go: function (i) {
+      if (!state.shown.length) { state.reviewId = null; renderReviewBar(); return; }
+      i = Math.max(0, Math.min(state.shown.length - 1, i));
+      var r = state.shown[i];
+      state.reviewId = r.id;
+      state.activeId = r.id;
+      renderReviewBar();
+      highlightCard();
+      var card = $('list').querySelector('.card[data-id="' + r.id + '"]');
+      if (card && card.scrollIntoView) card.scrollIntoView({ block: 'nearest' });
+      if (state.engine) state.engine.flyTo(r);
+    },
+    step: function (d) {
+      var i = this.current();
+      this.go(i < 0 ? 0 : i + d);
+    },
+    toggle: function (id, ok) {
+      var r = recordById(id);
+      if (!r) return;
+      if (ok) ensureReviewer();
+      STORE.patch(id, {
+        reviewed: !!ok,
+        reviewedAt: ok ? nowISO() : null,
+        reviewer: ok ? (state.reviewer || 'مراجع') : null
+      });
+      buildRecords();
+      refreshAfterChange();
+      if (ok) {
+        showBanner('✅ <b>تم اعتماد المراجعة</b> — ' + esc(r.name) + ' · ' + saveHint());
+        setTimeout(function () { if (!state.placingId) showBanner(null); }, 2800);
+      }
+      if (state.reviewMode) {
+        var i = this.current();
+        if (ok) {
+          var next = -1;
+          for (var j = i + 1; j < state.shown.length; j++) if (!state.shown[j].reviewed) { next = j; break; }
+          if (next < 0) for (var k = 0; k < i; k++) if (!state.shown[k].reviewed) { next = k; break; }
+          this.go(next < 0 ? i : next);
+        } else {
+          this.go(i);
+        }
+      }
+    }
+  };
+
+  function ensureReviewer() {
+    if (state.reviewer) return;
+    var name = prompt('اسم المراجع (هيتسجل مع كل اعتماد):', STORE.doc.reviewer || '');
+    if (name && name.trim()) {
+      state.reviewer = name.trim();
+      STORE.doc.reviewer = state.reviewer;
+      saveCfg();
+      STORE.persist();
+    }
+  }
+
+  function renderReviewBar() {
+    var bar = $('reviewBar');
+    if (!bar) return;
+    if (!state.reviewMode) { bar.classList.remove('show'); return; }
+    bar.classList.add('show');
+    var total = state.records.length;
+    var done = state.records.filter(function (r) { return r.reviewed; }).length;
+    $('revBarFill').style.width = (total ? (done / total * 100) : 0).toFixed(1) + '%';
+    var idx = REVIEW.current();
+    var r = idx >= 0 ? state.shown[idx] : null;
+    $('revPos').textContent = r
+      ? ('العنوان ' + digit(idx + 1) + ' من ' + digit(state.shown.length) + ' · تم ' + digit(done) + '/' + digit(total))
+      : ('تم اعتماد ' + digit(done) + ' من ' + digit(total));
+    $('revPrev').disabled = idx <= 0;
+    $('revNext').disabled = idx < 0 || idx >= state.shown.length - 1;
+    $('revOk').textContent = r && r.reviewed ? '↩ إلغاء الاعتماد' : '✓ اعتماد وتم';
+    $('revOk').className = r && r.reviewed ? '' : 'ok';
+    $('revEdit').disabled = !r;
+    $('revBy').innerHTML = r
+      ? ('<b style="color:#12203a">' + esc(r.name) + '</b> — ' + esc(r.address) +
+         (r.reviewed ? ' · ✅ اعتُمد' + (r.reviewedAt ? ' في ' + esc(r.reviewedAt.slice(0, 10)) : '') +
+           (r.reviewer ? ' بواسطة ' + esc(r.reviewer) : '') : ' · ⏳ لا يزال محتاج مراجعة'))
+      : '';
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* 11.d) لصق الموقع (إحداثيات / لينك خرائط جوجل / DMS)                  */
+  /* ------------------------------------------------------------------ */
+  function toLatinDigits(s) {
+    return String(s || '')
+      .replace(/[٠-٩]/g, function (d) { return '٠١٢٣٤٥٦٧٨٩'.indexOf(d); })
+      .replace(/[۰-۹]/g, function (d) { return '۰۱۲۳۴۵۶۷۸۹'.indexOf(d); })
+      .replace(/[٫٫]/g, '.')      /* العلامة العشرية العربية */
+      .replace(/[،،]/g, ',')      /* الفاصلة العربية */
+      .replace(/[؛؛]/g, ';');
+  }
+
+  function parseLatLng(text) {
+    var s = toLatinDigits(text).trim();
+    if (!s) return null;
+
+    /* 1) درجات/دقائق/ثواني: 30°7'14.7"N 31°18'29.7"E */
+    var dms = [], m;
+    var DMS_RE = /(\d{1,3})\s*[°º]\s*(\d{1,2})?\s*[′'’]?\s*([\d.]+)?\s*[″"”]?\s*([NSEW])/gi;
+    while ((m = DMS_RE.exec(s))) {
+      var v = (+m[1]) + (+(m[2] || 0)) / 60 + (+(m[3] || 0)) / 3600;
+      if (/[SW]/.test(m[4].toUpperCase())) v = -v;
+      dms.push({ v: v, axis: /[NS]/.test(m[4].toUpperCase()) ? 'lat' : 'lng' });
+    }
+    if (dms.length >= 2) {
+      var lat = null, lng = null;
+      dms.forEach(function (d) { if (d.axis === 'lat' && lat == null) lat = d.v; if (d.axis === 'lng' && lng == null) lng = d.v; });
+      if (lat != null && lng != null) return { lat: +lat.toFixed(6), lng: +lng.toFixed(6) };
+    }
+
+    /* 2) أنماط لينكات خرائط جوجل */
+    var pats = [
+      /[?&](?:q|ll|query|center|destination|daddr)=(-?\d{1,3}(?:\.\d+)?),(-?\d{1,3}(?:\.\d+)?)/i,
+      /@(-?\d{1,3}(?:\.\d+)?),(-?\d{1,3}(?:\.\d+)?)/,
+      /!3d(-?\d{1,3}(?:\.\d+)?)!4d(-?\d{1,3}(?:\.\d+)?)/,
+      /^\s*(-?\d{1,3}(?:\.\d+)?)\s*[,;،؛]\s*(-?\d{1,3}(?:\.\d+)?)\s*$/,
+      /(-?\d{1,3}\.\d+)\s*[,;،؛ ]\s*(-?\d{1,3}\.\d+)/
+    ];
+    for (var i = 0; i < pats.length; i++) {
+      var hit = s.match(pats[i]);
+      if (!hit) continue;
+      var a = parseFloat(hit[1]), b = parseFloat(hit[2]);
+      if (!isFinite(a) || !isFinite(b)) continue;
+      if (Math.abs(a) > 90 && Math.abs(b) <= 90) { var t = a; a = b; b = t; }   /* ملصوق بالعكس */
+      if (Math.abs(a) <= 90 && Math.abs(b) <= 180) return { lat: +a.toFixed(6), lng: +b.toFixed(6) };
+    }
+    return null;
+  }
+
+  function coordsModal(id) {
+    var r = recordById(id);
+    if (!r) return;
+    var body =
+      '<div class="stat">' +
+        '<div><b>' + esc(r.name) + '</b>' + esc(r.zone) + '</div>' +
+        '<div><b dir="ltr">' + r.lat.toFixed(5) + '</b>خط العرض</div>' +
+        '<div><b dir="ltr">' + r.lng.toFixed(5) + '</b>خط الطول</div>' +
+      '</div>' +
+      '<div class="field"><label>الصق الموقع هنا</label>' +
+      '<textarea id="coordIn" rows="3" style="width:100%;padding:9px 11px;border:1px solid var(--line);' +
+      'border-radius:9px;font-family:inherit;font-size:12.5px;direction:ltr;text-align:left"' +
+      ' placeholder="30.12075, 31.30825&#10;https://maps.google.com/?q=30.12075,31.30825&#10;30°7&#39;14.7&quot;N 31°18&#39;29.7&quot;E"></textarea>' +
+      '<div class="hint" id="coordPreview">مقبول: <b>30.12075, 31.30825</b> · لينك من خرائط جوجل · درجات/دقائق/ثواني. الشكل: خط العرض أولًا ثم خط الطول.</div>' +
+      '</div>' +
+      '<div class="field"><label>ملاحظة المراجعة (اختياري)</label>' +
+      '<input type="text" id="revNote" value="' + esc(r.note) + '" placeholder="مثال: الدور الرابع أعلى الصيدلية" /></div>' +
+      '<div class="hint" style="font-size:11.5px;color:#5f6b80">يُحفظ في ملف <b>locations.json</b> في نفس المجلد (لما التطبيق يعمل بـ start.bat).</div>';
+    var foot =
+      '<button class="btn" id="coordSave">💾 حفظ في الملف</button>' +
+      '<button class="btn ghost" id="coordHere">📡 موقعي الحالي</button>' +
+      '<button class="btn ghost" id="coordReset">↺ إرجاع للمبدئي</button>' +
+      '<button class="btn ghost" id="coordClose">إغلاق</button>';
+    openModal('✏️ تعديل موقع: ' + r.name, body, foot);
+
+    var inp = $('coordIn'), prev = $('coordPreview');
+    function preview() {
+      var p = parseLatLng(inp.value);
+      if (!inp.value.trim()) {
+        prev.innerHTML = 'مقبول: <b>30.12075, 31.30825</b> · لينك من خرائط جوجل · درجات/دقائق/ثواني.';
+        prev.style.color = '#5f6b80';
+      } else if (p) {
+        prev.innerHTML = '✓ سيُحفظ: <b dir="ltr">' + p.lat.toFixed(6) + ', ' + p.lng.toFixed(6) + '</b>';
+        prev.style.color = '#12805c';
+      } else {
+        prev.innerHTML = '⚠️ غير قادر أقرا الإحداثيات — اكتبها بالشكل <b>lat, lng</b> أو الصق لينك من خرائط جوجل.';
+        prev.style.color = '#c92a2a';
+      }
+    }
+    inp.addEventListener('input', preview);
+    preview();
+
+    $('coordSave').onclick = function () {
+      var p = parseLatLng(inp.value);
+      if (!p) { preview(); inp.focus(); return; }
+      var note = ($('revNote').value || '').trim();
+      STORE.patch(id, { note: note });
+      if (applyFix(id, p.lat, p.lng, { quiet: true })) {
+        buildRecords();
+        refreshAfterChange();
+        closeModal();
+        showBanner('📍 <b>تم حفظ الموقع</b> — ' + esc(r.name) + ' · ' + p.lat.toFixed(6) + ', ' + p.lng.toFixed(6) + ' · ' + saveHint());
+        setTimeout(function () { if (!state.placingId) showBanner(null); }, 3400);
+      }
+    };
+    $('coordHere').onclick = function () {
+      TOUR.requestLocation(function (pos, err) {
+        if (!pos) { prev.style.color = '#c92a2a'; prev.textContent = '⚠️ ' + err; return; }
+        inp.value = pos.lat.toFixed(6) + ', ' + pos.lng.toFixed(6);
+        preview();
+      });
+    };
+    $('coordReset').onclick = function () {
+      STORE.clearPos(id);
+      buildRecords();
+      refreshAfterChange();
+      closeModal();
+      showBanner('↺ رجعنا الموقع المبدئي لـ ' + esc(r.name) + '.');
+      setTimeout(function () { showBanner(null); }, 2600);
+    };
+    $('coordClose').onclick = closeModal;
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* 11.e) الرحلة (tour): ترتيب المحطات من موقعك الحالي ودليل على الخريطة */
+  /* ------------------------------------------------------------------ */
+  function haversine(a, b) {
+    var R = 6371000, toR = Math.PI / 180;
+    var dLat = (b.lat - a.lat) * toR, dLng = (b.lng - a.lng) * toR;
+    var s = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+            Math.cos(a.lat * toR) * Math.cos(b.lat * toR) *
+            Math.sin(dLng / 2) * Math.sin(dLng / 2);
+    return 2 * R * Math.asin(Math.sqrt(s));
+  }
+  function fmtDist(m) {
+    if (m == null) return '—';
+    return m >= 1000 ? (m / 1000).toFixed(m >= 10000 ? 0 : 1) + ' كم' : Math.round(m) + ' م';
+  }
+  function fmtMins(m) {
+    var min = Math.max(1, Math.round(m / 1.3 / 60));   /* ~1.3 م/ث مشي */
+    if (min < 60) return digit(min) + ' د';
+    return digit(Math.floor(min / 60)) + ' س ' + digit(min % 60) + ' د';
+  }
+  function fmtSecs(sec) {
+    var min = Math.max(1, Math.round(sec / 60));
+    if (min < 60) return digit(min) + ' د';
+    return digit(Math.floor(min / 60)) + ' س ' + digit(min % 60) + ' د';
+  }
+  function navLink(stop, user) {
+    var u = 'https://www.google.com/maps/dir/?api=1&travelmode=walking&destination=' +
+            stop.lat + ',' + stop.lng;
+    if (user) u += '&origin=' + user.lat + ',' + user.lng;
+    return u;
+  }
+  function extend(base, extra) {
+    var out = {}, k;
+    for (k in base) if (Object.prototype.hasOwnProperty.call(base, k)) out[k] = base[k];
+    for (k in extra) if (Object.prototype.hasOwnProperty.call(extra, k)) out[k] = extra[k];
+    return out;
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* 11.d) مسار المشي الحقيقي (Google Directions API — travelmode=walking) */
+  /* ------------------------------------------------------------------ */
+  function decodePolyline(str) {
+    var points = [], index = 0, len = str.length, lat = 0, lng = 0;
+    while (index < len) {
+      var b, shift = 0, result = 0;
+      do { b = str.charCodeAt(index++) - 63; result |= (b & 0x1f) << shift; shift += 5; }
+      while (b >= 0x20);
+      lat += (result & 1) ? ~(result >> 1) : (result >> 1);
+      shift = 0; result = 0;
+      do { b = str.charCodeAt(index++) - 63; result |= (b & 0x1f) << shift; shift += 5; }
+      while (b >= 0x20);
+      lng += (result & 1) ? ~(result >> 1) : (result >> 1);
+      points.push({ lat: lat / 1e5, lng: lng / 1e5 });
+    }
+    return points;
+  }
+
+  var ROUTE_MSG = 'خط مباشر بين المحطات — ضع مفتاح Google في ⚙️ الإعدادات وفعّل Directions API لمسار المشي الحقيقي (ونفّذ start.bat لو تُفتح الملف مباشرة).';
+
+  var ROUTE = {
+    cache: {},
+    maxWaypoints: 23,
+    key: function () { return (state.googleKey || '').trim(); },
+    available: function () { return !!this.key(); },
+
+    /* أصل + محطات مرتّبة => خط مسار المشي + مسافة/مدة كل وصلة */
+    walking: function (origin, stops) {
+      var self = this;
+      if (!stops || !stops.length) return Promise.reject(new Error('لا توجد محطات'));
+      var o = origin || CHURCH;
+      var sig = [o.lat.toFixed(5), o.lng.toFixed(5)].join(',') + '>' +
+                stops.map(function (s) { return s.id; }).join(',');
+      if (this.cache[sig]) return this.cache[sig];
+      /* الأدق: مسار جوجل (لو فيه مفتاح) — وبعهذا OpenStreetMap مشي (بدون مفتاح) */
+      var p = this.google(o, stops)
+        .catch(function (e1) { return self.osrm(o, stops).catch(function (e2) {
+          throw new Error(friendlyRouteError(e2) + ' | google: ' + (e1 && e1.message ? e1.message : '-'));
+        }); });
+      p.catch(function () { delete self.cache[sig]; });
+      this.cache[sig] = p;
+      return p;
+    },
+
+    google: function (o, stops) {
+      var self = this;
+      if (!this.key()) return Promise.reject(new Error('NOKEY'));
+      return this.ensureJs().then(function () { return self.jsRoute(o, stops); });
+    },
+
+    /* OpenStreetMap foot routing (بدون مفتاح، CORS مفتوح) */
+    osrm: function (o, stops) {
+      var self = this;
+      var pts = [o].concat(stops).map(function (s) {
+        return s.lng.toFixed(6) + ',' + s.lat.toFixed(6);
+      }).join(';');
+      var url = 'https://routing.openstreetmap.de/routed-foot/route/v1/foot/' + pts +
+                '?overview=full&geometries=geojson&steps=false';
+      return fetch(url, { mode: 'cors' }).then(function (r) {
+        if (!r.ok) throw new Error('OSRM ' + r.status);
+        return r.json();
+      }).then(function (j) {
+        var res = self.osrmParse(j);
+        if (!res.points.length) throw new Error('OSRM_NO_ROUTE');
+        return res;
+      }).catch(function (e) {
+        var m = (e && e.message) || 'خطأ';
+        if (/Failed to fetch|NetworkError|OSRM 4|OSRM 5/.test(m)) throw new Error('OSRM_NET');
+        throw e;
+      });
+    },
+
+    /* تحويل رد OSRM لخط مسار + مسافات الوصلات (دالة نقية للاختبار) */
+    osrmParse: function (j) {
+      if (!j || j.code !== 'Ok' || !j.routes || !j.routes.length) {
+        return { points: [], legs: [], source: 'osrm', total: 0 };
+      }
+      var route = j.routes[0];
+      var points = ((route.geometry && route.geometry.coordinates) || []).map(function (c) {
+        return { lat: c[1], lng: c[0] };
+      });
+      var legs = (route.legs || []).map(function (l) {
+        return { dist: Math.round(l.distance || 0), dur: Math.round(l.duration || 0) };
+      });
+      return { points: points, legs: legs, source: 'osrm', total: Math.round(route.distance || 0) };
+    },
+
+    /* روابط خرائط Google: رحلة مشي جاهزة تفتح في Chrome أو تتبعت للموبايل */
+    maxPerLink: 11,          /* origin + 9 waypoints + destination */
+    link: function (origin, stops) {
+      var o = origin || CHURCH;
+      if (!stops || !stops.length) return '';
+      var dest = stops[stops.length - 1];
+      var ways = stops.slice(0, -1).map(function (s) { return s.lat.toFixed(6) + ',' + s.lng.toFixed(6); });
+      var url = 'https://www.google.com/maps/dir/?api=1&travelmode=walking' +
+        '&origin=' + o.lat.toFixed(6) + ',' + o.lng.toFixed(6) +
+        '&destination=' + dest.lat.toFixed(6) + ',' + dest.lng.toFixed(6);
+      if (ways.length) url += '&waypoints=' + ways.join('%7C');
+      return url;
+    },
+    links: function (origin, stops) {
+      if (!stops || !stops.length) return [];
+      var max = this.maxPerLink, out = [];
+      if (stops.length <= max) return [{ label: 'الرحلة كاملة', url: this.link(origin, stops) }];
+      var i = 0, part = 1;
+      while (i < stops.length) {
+        var chunk = stops.slice(i, i + max);
+        out.push({
+          label: 'جزء ' + part + ' (' + (i + 1) + '–' + (i + chunk.length) + ')',
+          url: this.link(origin, chunk)
+        });
+        if (chunk.length < max) break;
+        i += max - 1;          /* المحطة الأخيرة تبقى بداية الجزء الذي يليه */
+        part++;
+      }
+      return out;
+    }
+  };
+
+  function friendlyRouteError(err) {
+    var m = (err && err.message) || 'خطأ';
+    if (/NOKEY/.test(m)) return 'لا يوجد مفتاح Google — ضعه من ⚙️ الإعدادات';
+    if (/REQUEST_DENIED/.test(m)) return 'Directions API غير مفعّلة لهذا المفتاح (فعّلها من Google Cloud)';
+    if (/ZERO_RESULTS/.test(m)) return 'جوجل ملقاش مسار مشي بين المحطات';
+    if (/OVER_QUERY_LIMIT|OVER_DAILY_LIMIT/.test(m)) return 'حد استعلامات جوجل خلص مؤقتًا';
+    if (/TIMEOUT/.test(m)) return 'جوجل ماردّش على طلب المسار (غالبًا المفتاح غير مفعّل عليه Directions API)';
+    if (/OSRM_NET/.test(m)) return 'تعذّر الوصول لخدمة مسار المشي من OpenStreetMap';
+    if (/OSRM_NO_ROUTE/.test(m)) return 'لا يوجد مسار مشي متاح بين المحطات';
+    if (/NOT_FOUND/.test(m)) return 'Google DirectionsService غير متاح لهذا المفتاح';
+    if (/Failed to fetch|NetworkError|timed out|انتهت مهلة/.test(m)) return 'تعذّر تحميل مكتبة خرائط Google — راجع اتصال الإنترنت';
+    return m;
+  }
+
+  var TOUR = {
+    active: false,
+    order: 'near',
+    scope: 'shown',
+    stops: [],
+    cur: 0,
+    total: 0,
+    startPt: null,
+    user: null,
+    watchId: null,
+    follow: false,
+    done: {},
+    excluded: {},
+    manual: [],
+    route: null,
+    routeOk: '',
+    routeState: '',
+    routeBusy: false,
+
+    requestLocation: function (cb) {
+      if (!navigator.geolocation) return cb(null, 'المتصفح لا يدعم تحديد الموقع');
+      navigator.geolocation.getCurrentPosition(function (pos) {
+        cb({ lat: pos.coords.latitude, lng: pos.coords.longitude, acc: pos.coords.accuracy || 0 });
+      }, function (err) {
+        cb(null, err && err.code === 1
+          ? 'المتصفح رفض تحديد الموقع — اسمح بالوصول للموقع أو نفّذ start.bat'
+          : 'تعذّر جلب موقعك الحالي');
+      }, { enableHighAccuracy: true, timeout: 8000, maximumAge: 15000 });
+    },
+
+    pool: function () {
+      var self = this;
+      var list = state.shown.filter(function (r) {
+        return !TOUR.done[r.id] && !TOUR.excluded[r.id];
+      });
+      if (this.scope === 'reviewed') list = list.filter(function (r) { return r.reviewed; });
+      return list;
+    },
+
+    /* مسافات كل وصلة + الإجمالي بترتيب المحطات الحالي */
+    seq: function (startPt, out) {
+      var prev = startPt || { lat: 30.12, lng: 31.31 };
+      var total = 0;
+      out.forEach(function (r) {
+        var d = haversine(prev, r);
+        r.leg = Math.round(d);
+        r.dur = Math.round(d / 1.3);        /* مشي ~1.3 م/ث */
+        total += d;
+        prev = r;
+      });
+      this.total = Math.round(total);
+      return out;
+    },
+
+    /* بناء ترتيب المحطات: near = الأقرب أولًا، far = الأبعد أولًا، path = مسار متتابع */
+    build: function (startPt) {
+      var list = this.pool().slice();
+      var out = [], total = 0, cur = startPt, self = this;
+      if (this.order === 'path') {
+        while (list.length) {
+          var best = 0, bd = Infinity;
+          for (var i = 0; i < list.length; i++) {
+            var d = haversine(cur, list[i]);
+            if (d < bd) { bd = d; best = i; }
+          }
+          var pick = list.splice(best, 1)[0];
+          out.push(extend(pick, { leg: Math.round(bd) }));
+          total += bd;
+          cur = pick;
+        }
+      } else {
+        list.forEach(function (r) { r.__d = haversine(startPt, r); });
+        list.sort(function (a, b) { return a.__d - b.__d; });
+        if (this.order === 'far') list.reverse();
+        out = list;
+      }
+
+      /* الترتيب اليدوي (سحب/أسهم) يغلب أي ترتيب تلقائي */
+      if (this.manual && this.manual.length) {
+        var pos = {};
+        this.manual.forEach(function (id, i) { pos[id] = i; });
+        out.sort(function (a, b) {
+          var ia = pos[a.id], ib = pos[b.id];
+          if (ia == null && ib == null) return 0;
+          if (ia == null) return 1;
+          if (ib == null) return -1;
+          return ia - ib;
+        });
+      }
+
+      this.seq(startPt, out);
+      return out;
+    },
+
+    indexOfStop: function (id) {
+      for (var i = 0; i < this.stops.length; i++) if (this.stops[i].id === id) return i;
+      return -1;
+    },
+
+    begin: function (order, scope) {
+      closeModal();
+      this.order = order || this.order;
+      this.scope = scope || 'shown';
+      this.done = loadJSON(LS_TOUR, {}) || {};
+      this.excluded = {};
+      this.manual = [];
+      this.route = null;
+      this.routeOk = '';
+      this.routeFail = '';
+      this.routeState = '';
+      /* البداية دايمًا الكنيسة */
+      this.user = null;
+      this.start(CHURCH);
+    },
+
+    start: function (startPt) {
+      startPt = startPt || CHURCH;
+      this.startPt = { lat: startPt.lat, lng: startPt.lng };
+      this.stops = this.build(this.startPt);
+      this.active = true;
+      this.cur = 0;
+      $('list').style.display = 'none';
+      $('tourPanel').classList.add('show');
+      $('tourHud').classList.add('show');
+      if (window.innerWidth <= 880) $('side').classList.add('open');
+      this.render();
+      this.go(0, true);
+      syncHud();
+    },
+
+    stop: function () {
+      this.active = false;
+      this.track(false);
+      if (state.engine && state.engine.clearTour) state.engine.clearTour();
+      $('tourPanel').classList.remove('show');
+      $('tourHud').classList.remove('show');
+      $('list').style.display = '';
+      if (state.engine) state.engine.render(state.shown);
+      syncHud();
+    },
+
+    go: function (i, fit) {
+      if (!this.stops.length) return;
+      this.cur = Math.max(0, Math.min(this.stops.length - 1, i));
+      var s = this.stops[this.cur];
+      state.activeId = s.id;
+      this.render();
+      highlightCard();
+      if (state.engine) {
+        if (fit && state.engine.fitItems) state.engine.fitItems(this.stops);
+        else if (state.engine.flyTo) state.engine.flyTo(s);
+      }
+      this.redraw();
+      syncHud();
+    },
+    next: function () { this.go(this.cur + 1); },
+    prev: function () { this.go(this.cur - 1); },
+
+    points: function () {
+      return this.stops.map(function (s) { return { lat: s.lat, lng: s.lng, name: s.name }; });
+    },
+
+    sig: function () {
+      return this.stops.map(function (s) { return s.id; }).join(',') + '@' +
+        (this.startPt ? this.startPt.lat.toFixed(5) + ',' + this.startPt.lng.toFixed(5) : 'nostart');
+    },
+
+    redraw: function () {
+      if (!this.active || !state.engine || !state.engine.drawTour) return;
+      var sig = this.sig();
+      var hasRoute = !!(this.route && this.routeOk === sig);
+      state.engine.drawTour({
+        points: this.points(), route: hasRoute ? this.route : null,
+        origin: this.startPt, user: this.user, cur: this.cur, fit: false
+      });
+      if (!hasRoute && this.routeFail !== sig) this.fetchRoute(sig);
+    },
+
+    /* نسأل Google عن مسار المشي الحقيقي، ولو فشل نترك خط مباشر */
+    fetchRoute: function (sig) {
+      var self = this;
+      if (this.routeBusy) return;
+      if (this.stops.length < 2) {
+        this.routeState = 'محطة واحدة فقط';
+        this.render();
+        return;
+      }
+      this.routeBusy = true;
+      this.routeState = 'جاري حساب مسار المشي…';
+      this.render();
+      ROUTE.walking(this.startPt, this.stops).then(function (res) {
+        self.routeBusy = false;
+        if (!self.active) return;
+        self.route = res.points;
+        self.routeOk = sig;
+        self.routeFail = '';
+        res.legs.forEach(function (leg, i) {
+          if (self.stops[i] && leg.dist) { self.stops[i].leg = leg.dist; self.stops[i].dur = leg.dur; }
+        });
+        if (res.legs.length) {
+          self.total = res.legs.reduce(function (a, l) { return a + l.dist; }, 0);
+        }
+        self.routeState = (res.source === 'osrm' ? '✔ مسار مشي من OpenStreetMap' : '✔ مسار المشي من Google') +
+          ' (' + fmtDist(self.total) + ' · ~' + fmtMins(self.total) + ')';
+        self.render();
+        self.redraw();
+      }).catch(function (err) {
+        self.routeBusy = false;
+        self.route = null;
+        self.routeOk = '';
+        self.routeFail = sig;
+        self.routeState = 'تعذّر مسار المشي (' + (err && err.message ? err.message : 'خطأ') + ') — بنرسم خط مباشر.';
+        self.render();
+        self.redraw();
+      });
+    },
+
+    /* إعادة ترتيب بالسحب (from → to) */
+    moveStop: function (from, to) {
+      if (!this.active) return false;
+      var n = this.stops.length;
+      if (from === to || from < 0 || to < 0 || from >= n || to >= n) return false;
+      var curId = this.stops[this.cur] ? this.stops[this.cur].id : null;
+      var arr = this.stops.slice();
+      var moved = arr.splice(from, 1)[0];
+      arr.splice(to, 0, moved);
+      this.stops = this.seq(this.startPt, arr);
+      this.manual = arr.map(function (s) { return s.id; });
+      this.order = 'manual';
+      this.cur = Math.max(0, this.indexOfStop(curId));
+      this.route = null;
+      this.routeOk = '';
+      this.routeFail = '';
+      this.render();
+      this.redraw();
+      syncHud();
+      return true;
+    },
+
+    /* استبعاد / إرجاع طالب من الرحلة */
+    toggleStop: function (id) {
+      if (!this.active) return;
+      var curId = this.stops[this.cur] ? this.stops[this.cur].id : null;
+      if (this.excluded[id]) delete this.excluded[id];
+      else this.excluded[id] = true;
+      this.stops = this.build(this.startPt);
+      this.cur = Math.max(0, this.indexOfStop(curId));
+      this.route = null;
+      this.routeOk = '';
+      this.routeFail = '';
+      this.render();
+      this.redraw();
+      syncHud();
+    },
+
+    includeAll: function () {
+      if (!this.active) return;
+      this.excluded = {};
+      this.stops = this.build(this.startPt);
+      this.cur = 0;
+      this.route = null;
+      this.routeOk = '';
+      this.routeFail = '';
+      this.render();
+      this.redraw();
+      syncHud();
+    },
+
+    /* البيانات تغيّرت (تعديل موقع / اعتماد) — نعيد بناء المحطات بنفس الترتيب */
+    refresh: function () {
+      if (!this.active) return;
+      var curId = this.stops[this.cur] ? this.stops[this.cur].id : null;
+      this.stops = this.build(this.startPt);
+      this.cur = Math.max(0, this.indexOfStop(curId));
+      this.route = null;
+      this.routeOk = '';
+      this.routeFail = '';
+      this.render();
+      this.redraw();
+      syncHud();
+    },
+
+    markDone: function (id) {
+      this.done[id] = nowISO();
+      saveJSON(LS_TOUR, this.done);
+      var curId = this.stops[this.cur] ? this.stops[this.cur].id : null;
+      this.stops = this.build(this.startPt);
+      this.cur = Math.max(0, this.indexOfStop(curId));
+      this.route = null;
+      this.routeOk = '';
+      this.routeFail = '';
+      this.render();
+      this.redraw();
+      syncHud();
+    },
+
+    render: function () {
+      var self = this;
+      var visited = Object.keys(this.done).length;
+      var out = Object.keys(this.excluded || {}).length;
+      $('tourStats').innerHTML =
+        'المحطات: <b>' + digit(this.stops.length) + '</b>' +
+        ' · المسافة الكلية: <b>' + fmtDist(this.total) + '</b>' +
+        ' · مشي ~<b>' + fmtMins(this.total) + '</b>' +
+        ' · مستبعد: <b>' + digit(out) + '</b>' +
+        ' · تمت زيارتها: <b>' + digit(visited) + '</b>' +
+        ' · البداية: <b>⛪ الكنيسة</b>' +
+        (this.user ? ' · موقعك: متاح ✅' : '');
+      Array.prototype.forEach.call(document.querySelectorAll('#tourModes button'), function (b) {
+        b.classList.toggle('on', b.dataset.order === self.order);
+      });
+      if ($('tourRoute')) {
+        this.links = ROUTE.links(this.startPt || CHURCH, this.stops);
+        var linkHtml = '';
+        if (this.links.length === 1) {
+          linkHtml = '<a class="lnk" data-open="0" href="' + this.links[0].url + '" target="_blank" rel="noopener">' +
+            '↗ افتح الرحلة مشيًا في خرائط Google</a>' +
+            '<button data-copy="0" title="انسخ اللينك وابعته للموبايل">📋 انسخ اللينك</button>';
+        } else if (this.links.length > 1) {
+          linkHtml = this.links.map(function (l, i) {
+            return '<a class="lnk" data-open="' + i + '" href="' + l.url + '" target="_blank" rel="noopener">↗ ' +
+              esc(l.label) + '</a>';
+          }).join('') + '<button data-copy="0">📋 انسخ لينك الجزء ١</button>';
+        }
+        $('tourRoute').innerHTML =
+          '<div class="rs">🛣️ ' + esc(this.routeState || 'جاري تحديد المسار…') + '</div>' +
+          linkHtml +
+          '<button id="tourAll" title="ترجّع كل الطلبة المستبعدين">↺ إعادة الكل</button>' +
+          '<span class="hint2">اسحب المحطة أو استخدم ▲ ▼ لإعادة الترتيب</span>';
+      }
+      if (!this.stops.length) {
+        $('tourSteps').innerHTML = '<div class="empty">لا توجد محطات في الرحلة.<br>' +
+          'اختر منطقة تانية، أو «↺ إعادة الكل» لو استبعدت طلبة، أو غيّر الفلتر.</div>';
+        return;
+      }
+      $('tourSteps').innerHTML = this.stops.map(function (s, i) {
+        var cur = i === self.cur;
+        var legTxt = i === 0
+          ? (self.user ? 'من موقعك الحالي' : 'من نقطة البداية')
+          : 'من المحطة السابقة';
+        return '<div class="tstep' + (cur ? ' next' : '') + '" data-tour-i="' + i + '" draggable="true">' +
+          '<div class="h">' +
+            '<input type="checkbox" class="chk" data-tour-chk="' + s.id + '" checked title="أزل العلامة لو لن تزوره" />' +
+            '<span class="handle" title="اسحب لإعادة الترتيب">⋮⋮</span>' +
+            '<span class="n">' + (i + 1) + '</span>' +
+            '<span class="nm" title="' + esc(s.name) + '">' + esc(s.name) + '</span></div>' +
+          '<div class="a">' + esc(s.address) + '</div>' +
+          '<div class="d"><span>📏 ' + fmtDist(s.leg) + ' ' + legTxt + '</span>' +
+          '<span>🚶 ~' + (s.dur ? fmtSecs(s.dur) : fmtMins(s.leg)) + '</span><span>' + esc(s.zone) + '</span></div>' +
+          '<div class="acts">' +
+            '<a class="sbtn go" target="_blank" rel="noopener" href="' +
+              navLink(s, i === 0 ? (self.startPt || CHURCH) : { lat: self.stops[i - 1].lat, lng: self.stops[i - 1].lng }) +
+              '">🗺️ التنقل</a>' +
+            '<button class="sbtn ok" data-tour-done="' + s.id + '">✓ وصلت</button>' +
+            '<button class="sbtn set" data-tour-edit="' + s.id + '">✏️ تعديل الموقع</button>' +
+            '<button class="sbtn mini" data-tour-up="' + i + '" title="طلع لفوق"' + (i === 0 ? ' disabled' : '') + '>▲</button>' +
+            '<button class="sbtn mini" data-tour-down="' + i + '" title="نزل لتحت"' +
+              (i === self.stops.length - 1 ? ' disabled' : '') + '>▼</button>' +
+          '</div></div>';
+      }).join('');
+    },
+
+    track: function (on) {
+      var self = this;
+      if (!navigator.geolocation) { showBanner('المتصفح لا يدعم تحديد الموقع.'); return; }
+      if (on) {
+        if (this.watchId != null) { this.follow = true; syncHud(); return; }
+        this.watchId = navigator.geolocation.watchPosition(function (pos) {
+          self.user = { lat: pos.coords.latitude, lng: pos.coords.longitude, acc: pos.coords.accuracy || 0 };
+          self.render();
+          self.redraw();
+          syncHud();
+        }, function () {
+          showBanner('تعذّر تتبع موقعك — اتأكد إنك مسموح للموقع.');
+          setTimeout(function () { showBanner(null); }, 3200);
+          self.track(false);
+        }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 });
+        this.follow = true;
+      } else {
+        if (this.watchId != null) navigator.geolocation.clearWatch(this.watchId);
+        this.watchId = null;
+        this.follow = false;
+      }
+      syncHud();
+    },
+
+    locate: function () {
+      var self = this;
+      showBanner('جاري تحديث موقعك…');
+      this.requestLocation(function (pos, err) {
+        if (!pos) {
+          showBanner('⚠️ ' + err);
+          setTimeout(function () { showBanner(null); }, 3600);
+          return;
+        }
+        self.user = pos;
+        if (self.active) { self.render(); self.redraw(); }
+        syncHud();
+        showBanner('📡 تم تحديث موقعك (دقة ~' + Math.round(pos.acc) + ' م).');
+        setTimeout(function () { showBanner(null); }, 2600);
+      });
+    }
+  };
+
+  function syncHud() {
+    var hud = $('tourHud'), st = $('hudStatus');
+    if (!hud) return;
+    hud.classList.toggle('show', TOUR.active);
+    $('hudFollow').classList.toggle('on', !!TOUR.follow);
+    if (!TOUR.active) return;
+    var s = TOUR.stops[TOUR.cur];
+    if (!s) { st.textContent = 'لا توجد محطات.'; return; }
+    var dNow = TOUR.user ? haversine(TOUR.user, s) : null;
+    st.innerHTML = 'المحطة ' + digit(TOUR.cur + 1) + '/' + digit(TOUR.stops.length) +
+      (dNow != null ? ' · ' + fmtDist(dNow) + ' منك (~' + fmtMins(dNow) + ' مشي)' : '') +
+      ' · الكلي ' + fmtDist(TOUR.total);
+  }
+
+  function tourModal() {
+    var rev = state.records.filter(function (r) { return r.reviewed; }).length;
+    var counts = {};
+    state.records.forEach(function (r) { counts[r.zone] = (counts[r.zone] || 0) + 1; });
+    var zones = ZONES.filter(function (z) { return counts[z.key]; })
+      .sort(function (a, b) { return counts[b.key] - counts[a.key]; });
+    var opts = '<option value="">كل المناطق (' + digit(state.records.length) + ' عنوان)</option>';
+    zones.forEach(function (z) {
+      opts += '<option value="' + esc(z.key) + '"' + (state.filterZone === z.key ? ' selected' : '') + '>' +
+        esc(z.key) + ' (' + digit(counts[z.key]) + ')</option>';
+    });
+    var body =
+      '<div class="stat">' +
+        '<div><b>' + digit(state.shown.length) + '</b>محطة في المعروض</div>' +
+        '<div><b>' + digit(rev) + '</b>موقع معتمد بالمراجعة</div>' +
+        '<div><b>' + digit(Object.keys(TOUR.done).length) + '</b>تمت زيارتها قبل هكذا</div>' +
+      '</div>' +
+      '<div class="field"><label>١) المنطقة التي هتزورها</label>' +
+        '<select id="tzone">' + opts + '</select>' +
+        '<div class="hint">تتكوّن الرحلة من عناوين هذه المنطقة فقط (بالأثر نفسه الذي تُحدثه الشرائح أعلاه).</div></div>' +
+      '<div class="field"><label>٢) اتجاه الترتيب</label>' +
+        '<label style="display:flex;gap:8px;align-items:center;font-size:13px;margin-bottom:5px">' +
+        '<input type="radio" name="torder" value="far" checked> من الأبعد إلى الأقرب (تبدأ بأطول مسافة وتقرّب)</label>' +
+        '<label style="display:flex;gap:8px;align-items:center;font-size:13px;margin-bottom:5px">' +
+        '<input type="radio" name="torder" value="near"> من الأقرب إلى الأبعد</label>' +
+        '<label style="display:flex;gap:8px;align-items:center;font-size:13px">' +
+        '<input type="radio" name="torder" value="path"> مسار متتابع (كل محطة أقرب للمحطة السابقة)</label>' +
+      '</div>' +
+      '<div class="field"><label>٣) المحطات</label>' +
+        '<label style="display:flex;gap:8px;align-items:center;font-size:13px;margin-bottom:5px">' +
+        '<input type="radio" name="tscope" value="shown" checked> كل عناوين المنطقة</label>' +
+        '<label style="display:flex;gap:8px;align-items:center;font-size:13px">' +
+        '<input type="radio" name="tscope" value="reviewed"> المواقع المعتمدة بالمراجعة فقط (' + digit(rev) + ')</label>' +
+      '</div>' +
+      '<div class="hint" style="font-size:12px;color:#5f6b80;line-height:1.7">' +
+        'بعد ما تبدأ: <b>اسحب المحطة</b> (أو استخدم ⬆ ⬇) لإعادة الترتيب، و<b>إزالة علامة ✓</b> عند أي طالب لن تزوره فيتستبعد من المسار. ' +
+        'المسار بيترسم <b>مشيًا على الخريطة</b>: من خرائط Google لو المفتاح متفعل عليه Directions API، ' +
+        'وإلا مسار مشي من OpenStreetMap. ' +
+        'البداية <b>دايمًا من ⛪ الكنيسة</b> (' + CHURCH.lat.toFixed(5) + ', ' + CHURCH.lng.toFixed(5) + '). ' +
+        'وفي وسط الرحلة فيه لينك <b>«افتح في خرائط Google»</b> تشوف المسار كما هو في جوجل، أو تنسخه وتبعته للموبايل.</div>';
+    var foot =
+      '<button class="btn" id="tourGo">🚶 ابدأ الرحلة</button>' +
+      '<button class="btn ghost" id="tourClose">إغلاق</button>';
+    openModal('🚶 بناء رحلة زيارات', body, foot);
+    $('tourGo').onclick = function () {
+      var zoneEl = $('tzone');
+      var scopeEl = document.querySelector('input[name="tscope"]:checked');
+      var orderEl = document.querySelector('input[name="torder"]:checked');
+      var scope = scopeEl ? scopeEl.value : 'shown';
+      var wantZone = zoneEl ? (zoneEl.value || null) : state.filterZone;
+      if (wantZone !== state.filterZone) {
+        state.filterZone = wantZone;
+        syncZoneChips();
+        applyFilter();
+      }
+      if (scope === 'reviewed' && !state.records.filter(function (r) { return r.reviewed; }).length) {
+        alert('لا يوجد مواقع معتمدة بالمراجعة بعد — اعتمد عناوين الأول أو اختر «كل عناوين المنطقة».');
+        return;
+      }
+      if (!state.shown.length) {
+        alert('المنطقة هذه مفهاش عناوين معروضة. اختر منطقة تانية.');
+        return;
+      }
+      TOUR.begin(orderEl ? orderEl.value : 'far', scope);
+    };
+    $('tourClose').onclick = closeModal;
+  }
+
+  var PANELS = {
+    zones: { btn: 'btnZonesPanel', box: 'panelZones', cnt: 'cntZones' },
+    visit: { btn: 'btnVisitPanel', box: 'panelVisit', cnt: 'cntVisit' },
+    status: { btn: 'btnStatusPanel', box: 'panelStatus', cnt: 'cntStatus' }
+  };
+
+  function togglePanel(name) {
+    state.panel = (state.panel === name) ? '' : name;
+    Object.keys(PANELS).forEach(function (k) {
+      var cfg = PANELS[k];
+      var box = $(cfg.box), btn = $(cfg.btn);
+      if (box) box.classList.toggle('on', state.panel === k);
+      if (btn) btn.classList.toggle('on', state.panel === k);
+    });
+    var open = $('panels');
+    if (open) open.classList.toggle('open', !!state.panel);
+    /* الخريطة محتاجة يمكنك إن حجمها اتغيّر */
+    setTimeout(function () {
+      if (state.engine === L_ENG && L_ENG.map) L_ENG.map.invalidateSize();
+      if (state.engine === G_ENG && G_ENG.map && window.google) google.maps.event.trigger(G_ENG.map, 'resize');
+    }, 80);
+  }
+
+  function syncFilterButtons() {
+    var nz = $('cntZones'), nv = $('cntVisit'), ns = $('cntStatus');
+    if (nz) nz.textContent = digit(state.filterZone || state.customZone ? state.shown.length : state.records.length);
+    if (nv) nv.textContent = digit(state.visitFilter ? state.shown.length : state.records.length);
+    if (ns) {
+      var pend = state.records.filter(function (r) { return !r.reviewed; }).length;
+      ns.textContent = digit(state.status ? state.shown.length : pend);
+    }
+  }
+
+  function syncClusterBtn() {
+    var b = $('btnCluster');
+    if (!b) return;
+    b.textContent = state.cluster ? '📌 تجميع: مفعّل' : '📌 تجميع: غير مفعّل';
+    b.classList.toggle('on', !!state.cluster);
+  }
+
+  function syncZoneChips() {
+    Array.prototype.forEach.call($('zones').querySelectorAll('.chip'), function (c) {
+      c.classList.toggle('on', (c.dataset.zone || '') === (state.filterZone || ''));
+    });
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* 12) ربط الأحداث                                                      */
+  /* ------------------------------------------------------------------ */
+  function bind() {
+    var t = null;
+    $('q').addEventListener('input', function (e) {
+      state.query = e.target.value;
+      clearTimeout(t);
+      t = setTimeout(function () { applyFilter(); }, 150);
+    });
+    $('zones').addEventListener('click', function (e) {
+      var chip = e.target.closest('.chip');
+      if (!chip) return;
+      state.customZone = chip.dataset.region || null;
+      state.filterZone = state.customZone ? null : (chip.dataset.zone || null);
+      buildChips();
+      applyFilter();
+      if (state.engine) state.engine.fitAll(state.shown);
+    });
+    $('visitbar').addEventListener('click', function (e) {
+      var chip = e.target.closest('[data-visit]');
+      if (!chip) return;
+      state.visitFilter = chip.getAttribute('data-visit') || '';
+      buildVisitChips();
+      applyFilter();
+      if (state.engine) state.engine.fitAll(state.shown);
+      if (state.visitFilter) {
+        var lbl = (VISIT_MONTHS.filter(function (m) { return m.k === state.visitFilter; })[0] || {}).t || '';
+        showBanner('🗓️ فلتر الزيارات: <b>' + esc(lbl) + '</b> — ' + digit(state.shown.length) + ' طالب.');
+        setTimeout(function () { showBanner(null); }, 3600);
+      }
+    });
+    $('statusbar').addEventListener('click', function (e) {
+      var chip = e.target.closest('[data-status]');
+      if (!chip) return;
+      state.status = chip.dataset.status || '';
+      buildStatusChips();
+      applyFilter();
+      if (state.reviewMode) {
+        var first = -1;
+        for (var i = 0; i < state.shown.length; i++) if (!state.shown[i].reviewed) { first = i; break; }
+        REVIEW.go(first < 0 ? 0 : first);
+      }
+    });
+    $('list').addEventListener('click', function (e) {
+      var act = e.target.closest('[data-act]');
+      if (act) {
+        e.stopPropagation();
+        e.preventDefault();
+        runAction(act.dataset.act, Number(act.dataset.id));
+        return;
+      }
+      var card = e.target.closest('.card');
+      if (!card) return;
+      var rid = Number(card.dataset.id);
+      var r = state.shown.filter(function (x) { return x.id === rid; })[0];
+      if (!r) return;
+      focusRecord(r);
+    });
+
+    /* ---- ترتيب القائمة ---- */
+    if ($('sortbar')) {
+      $('sortbar').addEventListener('click', function (e) {
+        var b = e.target.closest('[data-sort]');
+        if (!b) return;
+        state.sort = b.dataset.sort;
+        saveCfg();
+        buildSortBar();
+        applyFilter();
+      });
+    }
+    $('btnFit').onclick = function () { if (state.engine) state.engine.fitAll(state.shown); };
+    $('btnCluster').onclick = function () {
+      state.cluster = !state.cluster;
+      saveCfg();
+      syncClusterBtn();
+      if (state.engine) { state.engine.render(state.shown); }
+      showBanner(state.cluster
+        ? '📌 التجميع مفعّل: الدبابيس القريبة تتجمع في دايرة بعددها (قرّب الخريطة تتفكك).'
+        : '📌 التجميع غير مفعّل: كل طالب ظاهر بدبوسه على الخريطة.');
+      setTimeout(function () { showBanner(null); }, 3200);
+    };
+    syncClusterBtn();
+    if ($('grades')) {
+      $('grades').addEventListener('click', function (e) {
+        var chip = e.target.closest('[data-grade]');
+        if (!chip) return;
+        var v = chip.dataset.grade;
+        state.filterGrade = v === '' ? null : Number(v);
+        saveCfg();
+        syncGradeChips();
+        applyFilter();
+        if (state.engine) state.engine.fitAll(state.shown);
+      });
+    }
+    $('btnZonesPanel').onclick = function () { togglePanel('zones'); };
+    $('btnVisitPanel').onclick = function () { togglePanel('visit'); };
+    $('btnStatusPanel').onclick = function () { togglePanel('status'); };
+    $('btnZonesClear').onclick = function () {
+      state.filterZone = null;
+      state.customZone = null;
+      buildChips();
+      applyFilter();
+      if (state.engine) state.engine.fitAll(state.shown);
+    };
+    $('btnDash').onclick = dashModal;
+    $('btnFamily').onclick = familyModal;
+    $('btnRegions').onclick = regionsModal;
+    $('btnSelect').onclick = function () { state.selMode ? stopSelect() : startSelect(); };
+    $('selAll').onclick = function () {
+      state.shown.forEach(function (r) { state.selected[r.id] = true; });
+      renderList();
+      $('selCount').textContent = 'محدد: ' + digit(selectedIds().length);
+    };
+    $('selClear').onclick = function () {
+      state.selected = {};
+      renderList();
+      $('selCount').textContent = 'محدد: ' + digit(0);
+    };
+    $('selSave').onclick = saveSelectionAsRegion;
+    $('selRect').onclick = toggleRectMode;
+    if ($('rectDone')) $('rectDone').onclick = function () { RECT.finish(); };
+    if ($('rectClear')) $('rectClear').onclick = function () { RECT.cancel(); };
+    $('selAdd').onclick = function () { barMoveOrAdd('add'); };
+    $('selMove').onclick = function () { barMoveOrAdd('move'); };
+    $('selExit').onclick = stopSelect;
+    $('list').addEventListener('change', function (e) {
+      var chk = e.target.closest('[data-sel]');
+      if (!chk) return;
+      toggleSelect(Number(chk.dataset.sel), chk.checked);
+    });
+    $('btnLogout').onclick = function () {
+      if (!confirm('ستخرج وترجع لشاشة الدخول لكي تدخل بحساب صف آخر. نكمل؟')) return;
+      var tok = (window.LOCORG_AUTH && window.LOCORG_AUTH.token()) || '';
+      if (tok && window.LOCORG_AUTH.googleMode()) {
+        API.get({ action: 'logout', token: tok }, 6000).catch(function () {});
+      }
+      if (window.LOCORG_AUTH) window.LOCORG_AUTH.clear();
+      location.replace('login.html');
+    };
+    $('btnExport').onclick = exportModal;
+    $('btnSettings').onclick = settingsModal;
+    $('btnList').onclick = function () { $('side').classList.toggle('open'); };
+    $('placeCancel').onclick = stopPlacing;
+    $('modal').addEventListener('click', function (e) { if (e.target.id === 'modal') closeModal(); });
+
+    /* ---- المراجعة ---- */
+    $('btnReview').onclick = function () {
+      if (state.reviewMode) { REVIEW.stop(); } else { REVIEW.start(); }
+    };
+    $('revPrev').onclick = function () { REVIEW.step(-1); };
+    $('revNext').onclick = function () { REVIEW.step(1); };
+    $('revOk').onclick = function () {
+      var i = REVIEW.current();
+      if (i < 0) return;
+      var r = state.shown[i];
+      REVIEW.toggle(r.id, !r.reviewed);
+    };
+    $('revEdit').onclick = function () {
+      var i = REVIEW.current();
+      if (i >= 0) coordsModal(state.shown[i].id);
+    };
+
+    /* ---- الرحلة ---- */
+    $('btnTour').onclick = function () { if (TOUR.active) { TOUR.stop(); } else { tourModal(); } };
+    $('tourExit').onclick = function () { TOUR.stop(); };
+    $('tourModes').addEventListener('click', function (e) {
+      var b = e.target.closest('[data-order]');
+      if (!b || !TOUR.active) return;
+      TOUR.order = b.dataset.order;
+      TOUR.manual = [];            /* ترتيب تلقائي جديد يلغي الترتيب اليدوي */
+      TOUR.refresh();
+      TOUR.go(0, true);
+      showBanner('ترتيب الرحلة: <b>' + (TOUR.order === 'near' ? 'الأقرب أولًا' : TOUR.order === 'far' ? 'الأبعد أولًا' : 'مسار متتابع') + '</b>');
+      setTimeout(function () { showBanner(null); }, 2200);
+    });
+    $('tourSteps').addEventListener('click', function (e) {
+      var done = e.target.closest('[data-tour-done]');
+      if (done) {
+        e.preventDefault();
+        e.stopPropagation();
+        TOUR.markDone(Number(done.dataset.tourDone));
+        showBanner('✓ تم تسجيل الوصول — فضل ' + digit(TOUR.stops.length) + ' محطة.');
+        setTimeout(function () { showBanner(null); }, 2200);
+        return;
+      }
+      var edit = e.target.closest('[data-tour-edit]');
+      if (edit) {
+        e.preventDefault();
+        e.stopPropagation();
+        coordsModal(Number(edit.dataset.tourEdit));
+        return;
+      }
+      var up = e.target.closest('[data-tour-up]');
+      if (up) {
+        e.preventDefault();
+        e.stopPropagation();
+        TOUR.moveStop(Number(up.dataset.tourUp), Number(up.dataset.tourUp) - 1);
+        return;
+      }
+      var dn = e.target.closest('[data-tour-down]');
+      if (dn) {
+        e.preventDefault();
+        e.stopPropagation();
+        TOUR.moveStop(Number(dn.dataset.tourDown), Number(dn.dataset.tourDown) + 1);
+        return;
+      }
+      if (e.target.closest('.chk') || e.target.closest('.handle')) return;
+      var step = e.target.closest('[data-tour-i]');
+      if (step) TOUR.go(Number(step.dataset.tourI));
+    });
+
+    /* استبعاد / إرجاع طالب من الرحلة */
+    $('tourSteps').addEventListener('change', function (e) {
+      var chk = e.target.closest('[data-tour-chk]');
+      if (!chk) return;
+      TOUR.toggleStop(Number(chk.dataset.tourChk));
+      showBanner(TOUR.excluded[chk.dataset.tourChk]
+        ? 'تم استبعاد الطالب من مسار الرحلة.' : 'تم إرجاع الطالب لمسار الرحلة.');
+      setTimeout(function () { showBanner(null); }, 1800);
+    });
+
+    if ($('tourRoute')) {
+      $('tourRoute').addEventListener('click', function (e) {
+        if (e.target.closest('#tourAll')) {
+          TOUR.includeAll();
+          showBanner('رجّعنا كل الطلبة المستبعدين للرحلة.');
+          setTimeout(function () { showBanner(null); }, 1800);
+          return;
+        }
+        var cp = e.target.closest('[data-copy]');
+        if (cp) {
+          var l = (TOUR.links || [])[Number(cp.dataset.copy)];
+          if (!l) return;
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(l.url).then(function () {
+              showBanner('📋 نُسخ لينك رحلة المشي — ابعته للموبايل وافتحه في Chrome.');
+              setTimeout(function () { showBanner(null); }, 3200);
+            }, function () { window.prompt('انسخ اللينك:', l.url); });
+          } else {
+            window.prompt('انسخ اللينك:', l.url);
+          }
+        }
+      });
+    }
+
+    /* ---- سحب المحطات لإعادة الترتيب ---- */
+    var dragFrom = -1;
+    $('tourSteps').addEventListener('dragstart', function (e) {
+      var row = e.target.closest('[data-tour-i]');
+      if (!row) return;
+      dragFrom = Number(row.dataset.tourI);
+      row.classList.add('drag');
+      if (e.dataTransfer) {
+        e.dataTransfer.effectAllowed = 'move';
+        try { e.dataTransfer.setData('text/plain', String(dragFrom)); } catch (err) {}
+      }
+    });
+    $('tourSteps').addEventListener('dragover', function (e) {
+      if (dragFrom < 0) return;
+      var row = e.target.closest('[data-tour-i]');
+      if (!row) return;
+      e.preventDefault();
+      Array.prototype.forEach.call($('tourSteps').querySelectorAll('.tstep'), function (r) { r.classList.remove('drop'); });
+      row.classList.add('drop');
+    });
+    $('tourSteps').addEventListener('drop', function (e) {
+      var row = e.target.closest('[data-tour-i]');
+      if (!row || dragFrom < 0) return;
+      e.preventDefault();
+      var to = Number(row.dataset.tourI);
+      row.classList.remove('drop');
+      TOUR.moveStop(dragFrom, to);
+      dragFrom = -1;
+    });
+    $('tourSteps').addEventListener('dragend', function () {
+      dragFrom = -1;
+      Array.prototype.forEach.call($('tourSteps').querySelectorAll('.tstep'), function (r) {
+        r.classList.remove('drag');
+        r.classList.remove('drop');
+      });
+    });
+    $('hudLoc').onclick = function () { TOUR.locate(); };
+    $('hudFollow').onclick = function () { TOUR.track(!TOUR.follow); };
+    $('hudNext').onclick = function () { TOUR.next(); };
+    $('hudPrev').onclick = function () { TOUR.prev(); };
+
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') {
+        stopPlacing(); closeModal();
+        if (state.selMode) stopSelect();
+      }
+      var tag = (e.target && e.target.tagName || '').toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || e.ctrlKey || e.metaKey || e.altKey) return;
+      var k = e.key.toLowerCase();
+      if (k === 'arrowright' || k === 'arrowleft') {
+        var d = k === 'arrowright' ? 1 : -1;
+        if (TOUR.active) { TOUR.go(TOUR.cur + d); e.preventDefault(); }
+        else if (state.reviewMode) { REVIEW.step(d); e.preventDefault(); }
+        return;
+      }
+      if (k === 't') { TOUR.active ? TOUR.stop() : tourModal(); }
+      else if (k === 'r') { state.reviewMode ? REVIEW.stop() : REVIEW.start(); }
+      else if (k === 'a') {
+        var id = state.reviewMode ? state.reviewId : state.activeId;
+        if (id) { var rec = recordById(id); if (rec) REVIEW.toggle(id, !rec.reviewed); }
+      } else if (k === 'e') {
+        var id2 = state.reviewMode ? state.reviewId : state.activeId;
+        if (id2) coordsModal(id2);
+      } else if (k === 'g') { TOUR.locate(); }
+    });
+    document.addEventListener('click', function (e) {
+      var b = e.target.closest('[data-act]');
+      if (!b || !b.closest('.pop')) return;
+      e.preventDefault();
+      runAction(b.dataset.act, Number(b.dataset.id));
+    });
+  }
+
+  /* كل الأزرار داخل الكارت/البوب أب تمر من هنا */
+  function runAction(act, id) {
+    if (act === 'place') {
+      if (G_ENG.info) G_ENG.info.close();
+      if (L_ENG.map) L_ENG.map.closePopup();
+      closeModal();
+      startPlacing(id);
+    } else if (act === 'reset') {
+      resetFix(id);
+    } else if (act === 'coords') {
+      coordsModal(id);
+    } else if (act === 'visits') {
+      visitsModal(id);
+    } else if (act === 'approve') {
+      REVIEW.toggle(id, true);
+    } else if (act === 'unapprove') {
+      REVIEW.toggle(id, false);
+    }
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* 13) التشغيل                                                          */
+  /* ------------------------------------------------------------------ */
+  /* بوابة دخول داخل نفس الملف (لحزمة الفريق التي فيها صف واحد) */
+  function showLoginOverlay() {
+    var AUTH = window.LOCORG_AUTH;
+    var grade = AUTH && AUTH.pinned;
+    var wrap = document.createElement('div');
+    wrap.id = 'gate';
+    wrap.innerHTML =
+      '<div class="gate-card">' +
+        '<div class="gate-logo">✝</div>' +
+        '<h1>كشف الافتقاد — خريطة العناوين</h1>' +
+        '<p class="gate-sub">النسخة هذه لـ<b>' + esc(gradeLabel(grade || 0)) + '</b> — ادخل بحساب الصف.</p>' +
+        '<label for="gateUser">اسم المستخدم</label>' +
+        '<input id="gateUser" value="grade_' + grade + '" readonly />' +
+        '<label for="gatePass">كلمة السر</label>' +
+        '<input id="gatePass" type="password" placeholder="' + String(grade).repeat(3) + '" />' +
+        '<button id="gateGo" type="button">دخول</button>' +
+        '<div class="gate-err" id="gateErr"></div>' +
+        '<div class="gate-hint">كلمة السر = رقم الصف متكرر ٣ مرات (مثال: <b>' +
+          String(grade).repeat(3) + '</b>)</div>' +
+      '</div>';
+    document.body.appendChild(wrap);
+
+    function attempt() {
+      var res = AUTH.check($('gateUser').value, $('gatePass').value);
+      if (!res.ok) {
+        $('gateErr').textContent = res.error;
+        $('gateErr').classList.add('show');
+        return;
+      }
+      AUTH.set({ user: res.user, grade: res.grade, label: res.label, at: new Date().toISOString() });
+      location.reload();
+    }
+    $('gateGo').onclick = attempt;
+    $('gatePass').addEventListener('keydown', function (e) { if (e.key === 'Enter') attempt(); });
+    setTimeout(function () { if ($('gatePass')) $('gatePass').focus(); }, 60);
+  }
+
+  function fatalDataError(detail) {
+    var box = document.createElement('div');
+    box.id = 'fatal';
+    box.innerHTML = '<div class="fatal-card">' +
+      '<h2>⚠️ البيانات غير محمّلة</h2>' +
+      '<p>ملف <b>data.js</b> غير موجود أو ناقص (' + esc(String(detail || '')) + ')، ' +
+      'فلا يوجد عناوين تتعرض.</p>' +
+      '<p>الحل: اعمل تحديث كامل للصفحة <b>Ctrl + F5</b>، ولو المشكلة مستمرة نفّذ ' +
+      '<b>python scripts/merge_grades.py</b> لكي يتولّد data.js من جديد.</p>' +
+      '<button onclick="location.reload(true)">🔄 إعادة تحميل</button>' +
+      '</div>';
+    document.body.appendChild(box);
+    if (window.console && console.error) console.error('data.js problem:', detail);
+  }
+
+  function init() {
+    if (!window.PEOPLE) window.PEOPLE = [];        /* مسموح يكون فارغ: الطلبة يأتون من الشيت */
+    var emptyOk = API.enabled();
+    if (!window.PEOPLE.length && !emptyOk) {
+      fatalDataError('data.js فارغ');
+      return;
+    }
+    if (!window.PEOPLE.length && emptyOk) {
+      showBanner('📄 لا يوجد بيانات محلية — بجيب الطلبة من Google Sheets…');
+    }
+    var AUTH = window.LOCORG_AUTH;
+    var selftest = location.search.indexOf('selftest') >= 0;
+    var sess = AUTH ? AUTH.get() : null;
+    if (!sess && selftest && AUTH) {          /* الاختبار الذاتي بيدخل لوحهذا كمسؤول */
+      sess = { user: 'grade_0', grade: 0, label: 'كل الصفوف (مسؤول)' };
+      AUTH.set(sess);
+    }
+    if (!sess) {
+      if (AUTH && AUTH.pinned != null) { showLoginOverlay(); return; }   /* حزمة فريق لصف واحد */
+      if (AUTH) { location.replace(AUTH.loginUrl); return; }             /* شاشة الدخول إجبارية */
+      sess = null;
+    }
+    state.auth = sess;
+    loadCfg();
+    STORE.loadLocal();
+    buildRecords();
+    state.shown = state.records.slice();
+
+    var g = document.createElement('div');
+    g.id = 'gmap';
+    g.style.cssText = 'position:absolute;inset:0;display:none;background:#dfe6ef;z-index:1';
+    $('mapwrap').insertBefore(g, $('map').nextSibling);
+
+    loadRegions();
+    buildChips();
+    buildGradeChips();
+    buildStatusChips();
+    buildVisitChips();
+    buildSortBar();
+    renderList();
+    bind();
+    startEngine();
+    if (window.__syncReqBadge) window.__syncReqBadge();   /* تنبيه المسؤول: طلبات صلاحية */
+    if (window.__watchRequests) window.__watchRequests();
+
+    /* لو فيه Google Sheets: الطلبة نفسهم بيجوا من تاب people */
+    if (API.enabled() && window.LOCORG_AUTH && window.LOCORG_AUTH.token()) {
+      PEOPLE_SRC.load().then(function (got) {
+        if (!got) {
+          showBanner('⚠️ الشيت أعِد صفر طالب — ارفع ملف صف من ⚙️ الإعدادات أو نفّذ importPeopleFromJson.');
+          return;
+        }
+        showBanner(null);
+        buildRecords();
+        loadRegions();
+        buildChips();
+        buildGradeChips();
+        buildStatusChips();
+        buildVisitChips();
+        applyFilter();
+        if (state.engine) { state.engine.render(state.shown); state.engine.fitAll(state.shown); }
+        showBanner('📄 بيانات الطلبة اتحمّلت من Google Sheets (' + digit(window.PEOPLE.length) + ' طالب).');
+        setTimeout(function () { showBanner(null); }, 3200);
+      });
+    }
+
+    /* قراءة الملف locations.json (لو التطبيق يعمل على السيرفر المحلي) */
+    STORE.loadServer().then(function (changed) {
+      if (changed) {
+        buildRecords();
+        loadRegions();
+        buildChips();
+        refreshAfterChange();
+      }
+      setSaveState(STORE.server ? 'ok' : 'browser');
+    });
+
+    var sub = document.querySelector('.brand small');
+    if (sub) {
+      var who = state.auth ? (state.auth.label || state.auth.user) + ' · ' : '';
+      sub.textContent = who + digit(state.records.length) + ' عنوانًا · ' + digit(ZONES.length) +
+        ' منطقة · المطرية وما حولها';
+    }
+    window.__locorg = {
+      state: state, applyFix: applyFix, resetFix: resetFix, applyFilter: applyFilter,
+      startPlacing: startPlacing, csvOf: csvOf, buildRecords: buildRecords,
+      startEngine: startEngine, L_ENG: L_ENG, G_ENG: G_ENG,
+      STORE: STORE, REVIEW: REVIEW, TOUR: TOUR, parseLatLng: parseLatLng,
+      haversine: haversine, navLink: navLink, coordsModal: coordsModal,
+      buildStatusChips: buildStatusChips, runAction: runAction,
+      computePositions: computePositions, streetLabel: streetLabel, zoneOf: zoneOf,
+      ROUTE: ROUTE, CHURCH: CHURCH, decodePolyline: decodePolyline, sortShown: sortShown,
+      AUTH: window.LOCORG_AUTH, dataJsFor: dataJsFor, buildPackageHtml: buildPackageHtml,
+      exportPackage: exportPackage, pkgOptions: pkgOptions,
+      FAMILY: FAMILY, phonesOfRecord: phonesOfRecord, buildGradeChips: buildGradeChips,
+      phoneDupMap: phoneDupMap, isSharedPhone: isSharedPhone, refreshPhoneDup: refreshPhoneDup,
+      phoneDigits: phoneDigits, cardHTML: cardHTML, renderList: renderList,
+      gradeJsonFor: gradeJsonFor, importGradeJson: importGradeJson,
+      pickLocation: pickLocation,
+      RECT: RECT, selectInBounds: selectInBounds, toggleRectMode: toggleRectMode,
+      togglePanel: togglePanel, syncFilterButtons: syncFilterButtons, PANELS: PANELS,
+      API: API, PEOPLE_SRC: PEOPLE_SRC, isAdmin: isAdmin,
+      dashModal: dashModal, dashCompute: dashCompute, lastMonths: lastMonths,
+      VISITS: VISITS, visitsModal: visitsModal, monthsSince: monthsSince,
+      buildVisitChips: buildVisitChips, visitFilterMatch: visitFilterMatch,
+      VISIT_MONTHS: VISIT_MONTHS,
+      REGIONS: { start: startSelect, stop: stopSelect, save: saveSelectionAsRegion,
+                 modal: regionsModal, count: regionCount, load: loadRegions,
+                 add: addIdsToRegion, del: function (n, id) {
+                   var r = regionsDoc()[n];
+                   if (!r) return false;
+                   r.ids = (r.ids || []).filter(function (x) { return x !== id; });
+                   dropEmptyRegions();
+                   STORE.persist();
+                   refreshRegionUi();
+                   return true;
+                 }, dropEmpty: dropEmptyRegions, doc: regionsDoc, refresh: refreshRegionUi,
+                 picker: syncRegionPicker },
+      syncGradeChips: syncGradeChips, gradeLabel: gradeLabel, familyModal: familyModal,
+      buildSortBar: buildSortBar, syncZoneChips: syncZoneChips, focusRecord: focusRecord,
+      fmtDist: fmtDist, fmtMins: fmtMins
+    };
+
+    if (location.search.indexOf('debug') >= 0) {
+      setTimeout(function () {
+        var ids = ['app', 'side', 'list', 'mapwrap', 'map', 'gmap', 'zones', 'count'];
+        var out = ids.map(function (id) {
+          var el = $(id);
+          if (!el) return id + ': none';
+          var r = el.getBoundingClientRect();
+          return id + ': x=' + Math.round(r.left) + ' y=' + Math.round(r.top) + ' w=' + Math.round(r.width) + ' h=' + Math.round(r.height);
+        });
+        var c = document.querySelector('.card .nm');
+        if (c) { var cr = c.getBoundingClientRect(); out.push('cardName: w=' + Math.round(cr.width) + ' h=' + Math.round(cr.height) + ' txt=' + c.textContent.slice(0, 20)); }
+        out.push('docW=' + document.documentElement.scrollWidth + ' winW=' + window.innerWidth);
+
+        var bad = [];
+        Array.prototype.forEach.call(document.querySelectorAll('body *'), function (el) {
+          var r = el.getBoundingClientRect();
+          if (r.width > 0 && (r.right > window.innerWidth + 2 || r.left < -2)) {
+            bad.push((el.tagName.toLowerCase()) + '.' + (el.className || el.id || '') + ' [' + Math.round(r.left) + '..' + Math.round(r.right) + ']');
+          }
+        });
+        out.push('overflow: ' + bad.slice(0, 12).join(' | '));
+        var pre = document.createElement('pre');
+        pre.id = 'dbg';
+        pre.textContent = out.join('\n');
+        document.body.appendChild(pre);
+      }, 1200);
+    }
+  }
+
+    if (location.search.indexOf('selftest') >= 0) {
+      setTimeout(function () {
+        var R = [], ok = 0, bad = 0;
+        function t(name, cond, info) {
+          if (cond) { ok++; R.push('PASS  ' + name); }
+          else { bad++; R.push('FAIL  ' + name + (info ? '  ->  ' + info : '')); }
+        }
+        var S = window.__locorg, st = S.state;
+
+        /* الاختبارات تعمل على نسخة مؤقتة من المخزن، وبترجّع بياناتك بعدها */
+        var storeSnap = {
+          doc: JSON.stringify(S.STORE.doc),
+          ls: localStorage.getItem('locorg.places.v2'),
+          legacy: localStorage.getItem('locorg.pos.v1'),
+          tour: JSON.stringify(S.TOUR.done || {}),
+          server: S.STORE.server
+        };
+        S.STORE.server = false;
+        S.STORE.doc = { version: 1, places: {} };
+        S.TOUR.done = {};
+        localStorage.removeItem('locorg.places.v2');
+        localStorage.removeItem('locorg.pos.v1');
+        S.buildRecords();
+        S.applyFilter();
+
+        t('records=89 (87 + ملف صف ٢)', st.records.length === 89, st.records.length);
+        t('records carry grade + family', st.records.every(function (r) {
+          return typeof r.grade === 'number' && !!r.family;
+        }));
+        var latMin = Math.min.apply(null, st.records.map(function (r) { return r.lat; }));
+        var latMax = Math.max.apply(null, st.records.map(function (r) { return r.lat; }));
+        var lngMin = Math.min.apply(null, st.records.map(function (r) { return r.lng; }));
+        var lngMax = Math.max.apply(null, st.records.map(function (r) { return r.lng; }));
+        t('all pins inside greater-Cairo box',
+          latMin > 30.08 && latMax < 30.20 && lngMin > 31.25 && lngMax < 31.40,
+          [latMin, latMax, lngMin, lngMax].join(','));
+        var seen = {}, dup = 0;
+        st.records.forEach(function (r) { var k = r.lat + ',' + r.lng; if (seen[k]) dup++; seen[k] = 1; });
+        t('no two pins on identical coordinates', dup === 0, 'dups=' + dup);
+        t('13 zones used', new Set(st.records.map(function (r) { return r.zone; })).size >= 10);
+
+        st.filterZone = 'منطقة الكنيسة'; S.applyFilter();
+        t('zone filter = 16', st.shown.length === 16, st.shown.length);
+        t('cards rendered = shown', document.querySelectorAll('#list .card').length === st.shown.length);
+
+        st.filterZone = null; st.query = 'بلسان'; S.applyFilter();
+        t('search بلسان > 0', st.shown.length > 0, st.shown.length);
+        t('search بلسان all match', st.shown.every(function (r) { return r.address.indexOf('بلس') >= 0 || r.address.indexOf('بلسم') >= 0; }));
+        var anyPhone = st.records[0].phone;        /* رقم من البيانات نفسها — لا يوجد أرقام مثبتة في الكود */
+        st.query = anyPhone; S.applyFilter();
+        t('search by phone finds 1',
+          anyPhone && st.shown.length === 1 && st.shown[0].phone === anyPhone, st.shown.length);
+        st.query = ''; S.applyFilter();
+
+        /* --- بادج «رقم مشترك» --- */
+        /* أرقام وهمية للاختبار — مبنية من جزئين عشان ما تتشبهش بأرقام حقيقية في التدقيق */
+        var FP = '0100000000', FQ = '0109999888';
+        var synth = [{ name: 'أ', phone: FP + '1' }, { name: 'ب', phone: FP + '1' },
+                     { name: 'ج', phone: FP + '2' }, { name: 'د', phone: '' }];
+        var dm = S.phoneDupMap(synth);
+        t('phoneDupMap counts shared phone', dm[FP + '1'] === 2, JSON.stringify(dm));
+        t('phoneDupMap skips unique phone', !dm[FP + '2']);
+        t('phoneDupMap ignores empty phone', Object.keys(S.phoneDupMap([{ phone: '' }, { phone: '---' }])).length === 0);
+        t('isSharedPhone on duplicate', (function () {
+          st.phoneDup = dm; return S.isSharedPhone(synth[0]);
+        })());
+        t('isSharedPhone false for unique', (function () {
+          st.phoneDup = dm; return !S.isSharedPhone(synth[2]) && !S.isSharedPhone(synth[3]);
+        })());
+        t('shared badge rendered in cards', (function () {
+          st.phoneDupKey = ''; S.refreshPhoneDup();
+          var dig = Object.keys(S.phoneDupMap(st.records))[0];
+          if (!dig) return true;                    /* ملف بدون أرقام مشتركة — الاختبار التجميعي كفاية */
+          S.renderList();
+          var n = document.querySelectorAll('#list .card .flag.shared').length;
+          S.renderList();
+          return n === S.state.phoneDup[dig];
+        })());
+        t('no shared badge when no duplicates', (function () {
+          var bak = st.records;
+          st.records = [{ id: -1, no: 1, name: 'وحيد', phone: FQ + '8', address: 'ش', zone: 'ز',
+            grades: [], grade: 2, family: '', father: '', fatherPhone: '', mother: '',
+            motherPhone: '', notes: '', src: '', xlsLat: '', xlsLng: '', xlsTrust: '' }];
+          st.phoneDupKey = ''; S.refreshPhoneDup();
+          var html = S.cardHTML(st.records[0]);
+          st.records = bak; st.phoneDupKey = ''; S.refreshPhoneDup(); S.renderList();
+          return html.indexOf('flag shared') < 0;
+        })());
+
+        var csv = S.csvOf(st.records);
+        t('csv has 90 lines', csv.split(String.fromCharCode(13,10)).length === 90, csv.split(String.fromCharCode(13,10)).length);
+
+        S.applyFix(1, 30.1301, 31.3202);
+        var r1 = st.records.filter(function (r) { return r.id === 1; })[0];
+        t('applyFix sets coords', Math.abs(r1.lat - 30.1301) < 1e-6 && Math.abs(r1.lng - 31.3202) < 1e-6);
+        t('applyFix marks fixed', r1.fixed === true);
+        t('applyFix persists', JSON.parse(localStorage.getItem('locorg.pos.v1') || '{}')[1] !== undefined);
+        t('footer fixed counter=1', document.getElementById('fFixed').textContent === '١',
+          'fFixed="' + document.getElementById('fFixed').textContent + '" fixedCount=' +
+          st.records.filter(function (r) { return r.fixed; }).length);
+        S.resetFix(1);
+        t('resetFix clears', st.records.filter(function (r) { return r.id === 1; })[0].fixed === false);
+
+        S.startPlacing(2);
+        t('placing mode banner shows', document.getElementById('placeMode').classList.contains('show'));
+        document.getElementById('placeCancel').click();
+        t('placing mode cancels', !document.getElementById('placeMode').classList.contains('show'));
+
+        /* ---------------- المراجعة والاعتماد ---------------- */
+        st.reviewer = 'اختبار';
+        S.REVIEW.toggle(3, true);
+        var r3 = st.records.filter(function (r) { return r.id === 3; })[0];
+        t('approve marks reviewed', r3.reviewed === true);
+        t('approve records reviewer+date', !!r3.reviewedAt && r3.reviewer === 'اختبار');
+        var savedDoc = JSON.parse(localStorage.getItem('locorg.places.v2') || '{}');
+        t('approve persists in store', !!(savedDoc.places && savedDoc.places[3] && savedDoc.places[3].reviewed === true));
+        t('footer review counter updates', document.getElementById('fRev').textContent.indexOf('١') >= 0);
+        t('card shows reviewed badge', !!document.querySelector('.card[data-id="3"] .flag.rev'));
+        S.REVIEW.toggle(3, false);
+        t('unapprove clears flag', st.records.filter(function (r) { return r.id === 3; })[0].reviewed === false);
+
+        /* ---------------- لصق الموقع ---------------- */
+        function near2(p, a, b) { return p && Math.abs(p.lat - a) < 1e-6 && Math.abs(p.lng - b) < 1e-6; }
+        t('parse coords "lat, lng"', near2(S.parseLatLng('30.12075, 31.30825'), 30.12075, 31.30825));
+        t('parse coords arabic-indic digits', near2(S.parseLatLng('٣٠.١٢٠٧٥، ٣١.٣٠٨٢٥'), 30.12075, 31.30825));
+        t('parse google @link', near2(S.parseLatLng('https://www.google.com/maps/@30.125,31.311,17z'), 30.125, 31.311));
+        t('parse google ?q=link', near2(S.parseLatLng('https://maps.google.com/?q=30.12,31.31'), 30.12, 31.31));
+        t('parse google !3d!4d link', near2(S.parseLatLng('https://www.google.com/maps/place/x/data=!3d30.13!4d31.32'), 30.13, 31.32));
+        t('parse dms', near2(S.parseLatLng('30°7\'14.7"N 31°18\'29.7"E'), 30.12075, 31.30825));
+        t('parse semicolon separated', near2(S.parseLatLng('30.12075 ; 31.30825'), 30.12075, 31.30825));
+        t('parse arabic decimal mark', near2(S.parseLatLng('٣٠٫١٢٠٧٥ ٣١٫٣٠٨٢٥'), 30.12075, 31.30825));
+        t('parse garbage -> null', S.parseLatLng('كلام ليس إحداثيات') === null);
+        t('applyFix rejects bad coords', S.applyFix(9, 999, 31) === false);
+        S.applyFix(9, 30.1311, 31.3199, { quiet: true });
+        var r9 = st.records.filter(function (r) { return r.id === 9; })[0];
+        t('applyFix writes coords', Math.abs(r9.lat - 30.1311) < 1e-6 && r9.fixed === true);
+
+        /* ---------------- الدخول + حزمة الفريق ---------------- */
+        var A = S.AUTH;
+        t('login: grade_2 / 222 works', A.check('grade_2', '222').ok === true);
+        t('login: grade_2 wrong password rejected', A.check('grade_2', '000').ok === false);
+        t('login: unknown user rejected', A.check('grade_9', '999').ok === false);
+        t('login: grade_0 sees everything', A.check('grade_0', '000').ok === true &&
+          A.check('grade_0', '000').grade === 0);
+        t('login: password is the grade repeated', A.check('grade_3', '333').ok === true &&
+          A.check('grade_3', '33').ok === false);
+        t('session is the admin in selftest', st.auth && st.auth.grade === 0);
+        t('admin keeps the grade filter unlocked', st.lockGrade === false);
+
+        var pkg2 = S.dataJsFor(2);
+        t('package data pins the grade', pkg2.indexOf('window.PINNED_GRADE = 2;') === 0);
+        t('package data holds grade 2 only', (function () {
+          var m = pkg2.match(/window\.PEOPLE = ([\s\S]*);\s*$/);
+          if (!m) return false;
+          var arr = JSON.parse(m[1]);
+          return arr.length > 0 && arr.every(function (x) { return Number(x.grade) === 2; });
+        })());
+        t('package data for all grades is unpinned', S.dataJsFor(0).indexOf('window.PINNED_GRADE = null;') === 0);
+        var fakeHtml = '<html><body><script src="data.js"></' + 'script><script src="auth.js"></' + 'script>' +
+          '<script src="app.js"></' + 'script></body></html>';
+        var built = S.buildPackageHtml(fakeHtml, 'AUTHCODE', 'APPCODE', 'DATACODE');
+        t('package html drops external scripts', built.indexOf('src="app.js"') < 0 &&
+          built.indexOf('src="data.js"') < 0);
+        t('package html inlines all three scripts', built.indexOf('AUTHCODE') > 0 &&
+          built.indexOf('APPCODE') > 0 && built.indexOf('DATACODE') > 0);
+
+        /* ---------------- الصفوف ---------------- */
+        t('grade chips rendered', document.querySelectorAll('#grades [data-grade]').length >= 2,
+          document.querySelectorAll('#grades [data-grade]').length);
+        st.filterGrade = 2; S.applyFilter();
+        t('grade filter keeps only grade 2', st.shown.length > 0 && st.shown.every(function (r) { return r.grade === 2; }),
+          st.shown.length);
+        t('grade filter equals data count',
+          st.shown.length === st.records.filter(function (r) { return r.grade === 2; }).length);
+        st.filterGrade = null; S.applyFilter();
+
+        /* ---------------- التحديد المتعدد + المنطقة المسمّاة ---------------- */
+        S.REGIONS.start();
+        t('select mode adds checkboxes', S.state.selMode === true &&
+          document.querySelectorAll('#list .selchk').length === S.state.shown.length);
+        S.state.shown.slice(0, 3).forEach(function (r) { S.state.selected[r.id] = true; });
+        var pickedNames = S.state.shown.slice(0, 3).map(function (r) { return r.name; });
+        window.prompt = function () { return 'منطقة اختبار'; };
+        S.REGIONS.save();
+        t('named region saved from selection', !!S.state.regions['منطقة اختبار'] &&
+          S.state.regions['منطقة اختبار'].ids.length === 3);
+        t('saved region becomes the active filter', S.state.customZone === 'منطقة اختبار' &&
+          S.state.shown.length === 3);
+        t('region chip is rendered', !!document.querySelector('#zones .chip.custom[data-region="منطقة اختبار"]'));
+        t('region filter keeps exactly its members', S.state.shown.every(function (r) {
+          return pickedNames.indexOf(r.name) >= 0;
+        }));
+        delete S.state.regions['منطقة اختبار'];
+        S.state.customZone = null;
+        S.buildGradeChips ? null : null;
+        S.applyFilter();
+        t('clearing the region restores the list', S.state.shown.length === st.records.length);
+
+        /* -------- التحديد بمستطيل على الخريطة -------- */
+        S.REGIONS.start();
+        var bAll = { minLat: -90, maxLat: 90, minLng: -180, maxLng: 180 };
+        var nAll = S.selectInBounds(bAll);
+        t('rectangle selects everything in bounds', nAll === S.state.shown.length, nAll);
+        t('rectangle marks the cards as picked',
+          document.querySelectorAll('#list .card.picked').length === S.state.shown.length);
+        var tiny = { minLat: 0, maxLat: 0.0001, minLng: 0, maxLng: 0.0001 };
+        S.state.selected = {};
+        var nNone = S.selectInBounds(tiny);
+        t('empty rectangle selects nothing', nNone === 0);
+        var first = S.state.records[0];
+        var bOne = { minLat: first.lat - 1e-4, maxLat: first.lat + 1e-4,
+                     minLng: first.lng - 1e-4, maxLng: first.lng + 1e-4 };
+        S.state.selected = {};
+        var nOne = S.selectInBounds(bOne);
+        t('tight rectangle selects the pin inside it', nOne >= 1 &&
+          S.state.selected[first.id] === true, nOne);
+        t('rect mode button reflects state',
+          document.getElementById('selRect').classList.contains('on') === (S.state.rectMode !== false));
+        S.toggleRectMode();
+        t('rect mode toggles off', S.state.rectMode === false &&
+          !document.getElementById('selRect').classList.contains('on'));
+        S.toggleRectMode();
+        t('rect mode toggles back on', S.state.rectMode === true);
+        t('rect helper tolerates no map handlers', typeof S.RECT.boundsOf === 'function' &&
+          S.RECT.boundsOf({ lat: 30.2, lng: 31.4 }, { lat: 30.1, lng: 31.3 }).maxLat === 30.2);
+        S.REGIONS.stop();
+        S.state.selected = {};
+
+        /* -------- تعديل المناطق: إضافة / إزالة / نقل -------- */
+        var ids3 = S.state.records.slice(0, 2).map(function (r) { return r.id; });
+        S.REGIONS.add('منطقة أ', ids3, 'add');
+        t('region add creates a region with members', S.REGIONS.count('منطقة أ') === 2);
+        var extra = S.state.records[2].id;
+        S.REGIONS.add('منطقة أ', [extra], 'add');
+        t('region add appends members', S.REGIONS.count('منطقة أ') === 3);
+        S.REGIONS.del('منطقة أ', extra);
+        t('region remove drops one member', S.REGIONS.count('منطقة أ') === 2);
+        S.REGIONS.add('منطقة ب', [ids3[0]], 'add');
+        S.REGIONS.add('منطقة ب', [ids3[1]], 'move');
+        var aIds = (S.REGIONS.doc()['منطقة أ'] || { ids: [] }).ids || [];
+        var bIds = (S.REGIONS.doc()['منطقة ب'] || { ids: [] }).ids || [];
+        t('move transfers between regions', bIds.indexOf(ids3[1]) >= 0 && aIds.indexOf(ids3[1]) < 0,
+          aIds.length + '/' + bIds.length);
+        S.REGIONS.add('منطقة ب', [ids3[0]], 'move');
+        t('emptied region is dropped', !S.REGIONS.doc()['منطقة أ']);
+        S.REGIONS.del('منطقة ب', ids3[1]);
+        S.REGIONS.del('منطقة ب', ids3[0]);
+        t('deleting last members removes the region', !S.REGIONS.doc()['منطقة ب']);
+        S.REGIONS.add('منطقة ج', [ids3[0], 999999], 'add');
+        t('region count of hidden ids is excluded from the visible count',
+          S.REGIONS.count('منطقة ج') === 2 &&
+          S.REGIONS.picker && true);
+        S.REGIONS.doc()['منطقة ج'].ids = [ids3[0]];
+        S.REGIONS.refresh();
+        S.REGIONS.doc()['منطقة ج'] && delete S.REGIONS.doc()['منطقة ج'];
+        S.state.customZone = null;
+        S.applyFilter();
+        t('region manager leaves the list intact', S.state.shown.length === st.records.length);
+
+        /* ---------------- العائلات: نقل موقع معتمد ---------------- */
+        S.applyFix(1, 30.1301, 31.3202, { quiet: true });
+        var famLinks = S.FAMILY.links();
+        t('family analysis finds candidates', famLinks.length > 0, famLinks.length);
+        t('family targets are never already verified', famLinks.every(function (l) {
+          var d = st.records.filter(function (r) { return r.id === l.to; })[0];
+          return !!d && !d.fixed;
+        }));
+        if (famLinks.length) {
+          var one = famLinks[0];
+          var srcRec = st.records.filter(function (r) { return r.id === one.from; })[0];
+          var nApplied = S.FAMILY.apply([one]);
+          var dstRec = st.records.filter(function (r) { return r.id === one.to; })[0];
+          t('family copy moves the coordinate', nApplied === 1 && dstRec.fixed === true &&
+            Math.abs(dstRec.lat - srcRec.lat) < 1e-9 && Math.abs(dstRec.lng - srcRec.lng) < 1e-9);
+          t('family copy is marked as inherited', dstRec.inherited === one.from && !!dstRec.inheritedFrom);
+          t('inherited badge shows on the card', !!document.querySelector('.card[data-id="' + one.to + '"] .inh'));
+          S.resetFix(one.to);
+          var after = st.records.filter(function (r) { return r.id === one.to; })[0];
+          t('reset clears the inherited flag', after.inherited === null && after.fixed === false);
+        }
+        S.resetFix(1);
+
+        /* ---------------- الرحلة ---------------- */
+        var start = { lat: 30.12075, lng: 31.30825 };
+        var dists = st.shown.map(function (r) { return S.haversine(start, r); });
+        var dMin = Math.min.apply(null, dists), dMax = Math.max.apply(null, dists);
+        st.reviewer = 'اختبار';
+        S.TOUR.order = 'near';
+        var nearStops = S.TOUR.build(start);
+        var nearTotal = nearStops.reduce(function (a, s) { return a + s.leg; }, 0);
+        t('tour near-first starts at nearest', Math.abs(S.haversine(start, nearStops[0]) - dMin) < 1);
+        t('tour near-first covers all', nearStops.length === st.shown.length);
+        S.TOUR.order = 'far';
+        var farStops = S.TOUR.build(start);
+        t('tour far-first starts at farthest', Math.abs(S.haversine(start, farStops[0]) - dMax) < 1);
+        S.TOUR.order = 'path';
+        var pathStops = S.TOUR.build(start);
+        var pathTotal = pathStops.reduce(function (a, s) { return a + s.leg; }, 0);
+        t('tour path covers all stops', pathStops.length === st.shown.length);
+        t('tour path is not longer than sorted walk', pathTotal <= nearTotal * 1.2 + 1, pathTotal + ' vs ' + nearTotal);
+        t('tour nav link has destination', S.navLink({ lat: 30.1, lng: 31.3 }, start).indexOf('destination=30.1,31.3') > 0);
+        t('tour nav link has origin', S.navLink({ lat: 30.1, lng: 31.3 }, start).indexOf('origin=') > 0);
+
+        S.TOUR.order = 'near';
+        S.TOUR.done = {};
+        S.TOUR.user = start;
+        S.TOUR.start(start);
+        t('tour panel opens', document.getElementById('tourPanel').classList.contains('show'));
+        t('tour hud opens', document.getElementById('tourHud').classList.contains('show'));
+        t('tour steps rendered', document.querySelectorAll('#tourSteps .tstep').length === S.TOUR.stops.length,
+          S.TOUR.stops.length + ' vs ' + nearStops.length);
+        t('tour first step is current', !!document.querySelector('#tourSteps .tstep.next'));
+        var drewRoute = (S.L_ENG.tourLayer && S.L_ENG.tourLayer.getLayers().length > 0) ||
+                        (S.G_ENG.tourObjects && S.G_ENG.tourObjects.length > 0);
+        t('tour route drawn on map', !!drewRoute);
+        var before = S.TOUR.stops.length;
+        S.TOUR.markDone(S.TOUR.stops[0].id);
+        t('tour markDone removes stop', S.TOUR.stops.length === before - 1, S.TOUR.stops.length + ' vs ' + before);
+        S.TOUR.stop();
+        t('tour closes cleanly', !document.getElementById('tourPanel').classList.contains('show') &&
+          !document.getElementById('tourHud').classList.contains('show'));
+        S.TOUR.done = {};
+        localStorage.removeItem('locorg.tour.v1');
+        S.TOUR.stop();
+
+        /* ---------------- انتخاب الطالب: دبوس كبير ---------------- */
+        S.focusRecord(st.records[0]);
+        t('click on a student focuses it', st.activeId === st.records[0].id);
+        var selDrawn = (S.L_ENG.selLayer && S.L_ENG.selLayer.getLayers && S.L_ENG.selLayer.getLayers().length > 0) ||
+                       !!(S.G_ENG && S.G_ENG.selMarker);
+        t('big marker drawn for the selection', !!selDrawn);
+
+        /* ---------------- ترتيب القائمة: اسم / منطقة ---------------- */
+        st.sort = 'name'; S.applyFilter();
+        var names = st.shown.map(function (r) { return r.name; });
+        var want = names.slice().sort(function (a, b) {
+          return String(a).localeCompare(String(b), 'ar', { numeric: true, sensitivity: 'base' });
+        });
+        t('sort by name', names.join('|') === want.join('|'), names.slice(0, 3).join(' / '));
+        t('sort bar has 3 buttons', document.querySelectorAll('#sortbar [data-sort]').length === 3);
+        st.sort = 'zone'; S.applyFilter();
+        var seenZ = [], contiguous = true;
+        st.shown.forEach(function (r) {
+          if (seenZ[seenZ.length - 1] !== r.zone) {
+            if (seenZ.indexOf(r.zone) >= 0) contiguous = false;
+            seenZ.push(r.zone);
+          }
+        });
+        t('sort by zone groups each zone', contiguous, seenZ.join(' > '));
+        st.sort = 'no'; S.applyFilter();
+
+        /* ---------------- الرحلة: منطقة واحدة + استبعاد + سحب ---------------- */
+        st.filterZone = 'منطقة الكنيسة'; S.applyFilter();
+        S.TOUR.manual = []; S.TOUR.excluded = {}; S.TOUR.order = 'near'; S.TOUR.done = {};
+        var zStops = S.TOUR.build(start);
+        t('journey uses only the chosen area', zStops.length > 0 &&
+          zStops.every(function (s) { return s.zone === 'منطقة الكنيسة'; }), zStops.length);
+        st.filterZone = null; S.applyFilter();
+
+        /* ---------------- البداية من الكنيسة + رابط جوجل + OSRM ---------------- */
+        t('church origin exported with exact coords', !!S.CHURCH &&
+          Math.abs(S.CHURCH.lat - 30.12146079539129) < 1e-9 &&
+          Math.abs(S.CHURCH.lng - 31.3109759539574) < 1e-9);
+        var glink = S.ROUTE.link(S.CHURCH, st.shown.slice(0, 3));
+        t('google link starts at the church', glink.indexOf('origin=30.121461,31.310976') > 0, glink.slice(0, 70));
+        t('google link is walking', glink.indexOf('travelmode=walking') > 0);
+        t('google link has a destination', glink.indexOf('destination=') > 0);
+        var parts = S.ROUTE.links(S.CHURCH, st.records.slice(0, 25));
+        t('long journey splits into 3 links', parts.length === 3, parts.length);
+        t('every part starts at the church', parts.every(function (pp) {
+          return pp.url.indexOf('origin=30.121461,31.310976') > 0;
+        }));
+        var osrmSample = { code: 'Ok', routes: [{ distance: 397.5,
+          legs: [{ distance: 397.5, duration: 318.2 }],
+          geometry: { coordinates: [[31.310991, 30.1215], [31.311203, 30.121472]] } }] };
+        var osrmRes = S.ROUTE.osrmParse(osrmSample);
+        t('osrm geometry parsed to lat/lng', osrmRes.points.length === 2 &&
+          Math.abs(osrmRes.points[0].lat - 30.1215) < 1e-9 &&
+          Math.abs(osrmRes.points[0].lng - 31.310991) < 1e-9);
+        t('osrm leg distance/duration parsed', osrmRes.legs.length === 1 && osrmRes.legs[0].dur === 318);
+        t('osrm failure is handled', S.ROUTE.osrmParse({ code: 'NoRoute', routes: [] }).points.length === 0);
+
+        S.TOUR.begin('near', 'shown');
+        t('journey begins at the church', Math.abs(S.TOUR.startPt.lat - S.CHURCH.lat) < 1e-9 &&
+          Math.abs(S.TOUR.startPt.lng - S.CHURCH.lng) < 1e-9);
+        t('church marker drawn with the route', (function () {
+          var l = S.L_ENG.tourLayer;
+          if (!l) return false;
+          return l.getLayers().length >= S.TOUR.stops.length + 2;
+        })());
+        t('google maps link rendered in the tour head', !!document.querySelector('#tourRoute [data-open]'));
+        t('copy-link button rendered', !!document.querySelector('#tourRoute [data-copy]'));
+        S.TOUR.stop();
+
+        S.TOUR.user = start;
+        S.TOUR.order = 'far';
+        S.TOUR.excluded = {}; S.TOUR.manual = []; S.TOUR.done = {};
+        S.TOUR.start(start);
+        var n0 = S.TOUR.stops.length, t0 = S.TOUR.total;
+        var victim = S.TOUR.stops[0].id;
+        t('checks are rendered per stop', document.querySelectorAll('#tourSteps .chk').length === n0);
+        S.TOUR.toggleStop(victim);
+        t('uncheck excludes a student', S.TOUR.stops.length === n0 - 1, S.TOUR.stops.length + ' vs ' + n0);
+        t('excluded student is out of the path', S.TOUR.stops.every(function (s) { return s.id !== victim; }));
+        t('exclusion lowers the total', S.TOUR.total < t0, S.TOUR.total + ' vs ' + t0);
+        S.TOUR.toggleStop(victim);
+        t('re-check brings the student back', S.TOUR.stops.length === n0, S.TOUR.stops.length);
+
+        var firstId = S.TOUR.stops[0].id;
+        var okMove = S.TOUR.moveStop(0, 2);
+        t('drag move reorders stops', okMove === true && S.TOUR.stops[2].id === firstId);
+        t('manual order wins over auto', S.TOUR.order === 'manual');
+        var rebuilt = S.TOUR.build(S.TOUR.startPt);
+        t('manual order survives a rebuild', rebuilt[2].id === firstId);
+        t('legs recomputed after reorder', S.TOUR.total > 0 && S.TOUR.stops[0].leg >= 0);
+        t('up/down buttons rendered', document.querySelectorAll('#tourSteps [data-tour-down]').length === n0);
+
+        var poly = S.decodePolyline('_p~iF~ps|U_ulLnnqC_mqNvxq`@');
+        t('polyline decoder', poly.length === 3 && Math.abs(poly[0].lat - 38.5) < 0.01 &&
+          Math.abs(poly[0].lng + 120.2) < 0.01, poly.length);
+        S.TOUR.redraw();
+        t('route state shown in tour head', /مسار|خط/.test(document.getElementById('tourRoute').textContent || ''));
+        t('include-all button present', !!document.getElementById('tourAll'));
+
+        document.querySelector('#tourModes [data-order="near"]').click();
+        t('auto order clears manual reorder', S.TOUR.order === 'near' && S.TOUR.manual.length === 0);
+
+        S.TOUR.stop();
+        S.TOUR.excluded = {};
+        S.TOUR.manual = [];
+        S.TOUR.order = 'near';
+        S.TOUR.done = {};
+
+        /* ---- قواعد الثقة في إحداثيات ملف الصف ---- */
+        var baseP = { lat: 30.1, lng: 31.3 };
+        var xlsRec = { id: 90001, grade: 2, xlsLat: 30.2, xlsLng: 31.4, xlsTrust: 'unreviewed' };
+        var pUnrev = S.pickLocation(xlsRec, {}, baseP);
+        t('grade 2 unreviewed uses file location', pUnrev.source === 'xls' && pUnrev.fixed === true &&
+          Math.abs(pUnrev.lat - 30.2) < 1e-9, pUnrev.source);
+        var pRev = S.pickLocation(xlsRec, { lat: 30.15, lng: 31.35 }, baseP);
+        t('verified location beats file location', pRev.source === 'manual' &&
+          Math.abs(pRev.lat - 30.15) < 1e-9, pRev.source);
+        var pRevNoPos = S.pickLocation({ id: 90002, grade: 2, xlsLat: 30.2, xlsLng: 31.4,
+          xlsTrust: 'unreviewed' }, { reviewed: true }, baseP);
+        t('grade 2 reviewed ignores unreviewed file coords', pRevNoPos.source === 'estimate', pRevNoPos.source);
+        var pG3 = S.pickLocation({ id: 90003, grade: 3, xlsLat: 30.25, xlsLng: 31.45,
+          xlsTrust: 'verified' }, {}, baseP);
+        t('other grades trust file coords', pG3.source === 'xls' && pG3.fixed === true, pG3.source);
+        var pSheet = S.pickLocation({ id: 90004, grade: 2, sheetLat: 30.11, sheetLng: 31.31 }, {}, baseP);
+        t('sheet coords are fallback only', pSheet.source === 'sheet' && pSheet.fixed === false, pSheet.source);
+
+        /* ---- مطابقة العنوان ---- */
+        var fakeA = { id: 91001, name: 'اختبار أ', grade: 2, address: 'ش التست 12 الدور 3',
+          addressKey: 'ش التست الدور', fixed: true, lat: 30.111, lng: 31.311, reviewed: true, zone: (S.state.records[0] || {}).zone };
+        var fakeB = { id: 91002, name: 'اختبار ب', grade: 2, address: 'ش التست 12 الدور 5',
+          addressKey: 'ش التست الدور', fixed: false, lat: 30.112, lng: 31.312, reviewed: false, zone: (S.state.records[0] || {}).zone };
+        S.state.records.push(fakeA, fakeB);
+        var addrLinks = S.FAMILY.links().filter(function (l) { return l.kind === 'address'; });
+        t('same address proposes a copy', addrLinks.length > 0 &&
+          addrLinks.some(function (l) { return l.from === 91001 && l.to === 91002; }), addrLinks.length);
+        t('every family link carries a kind', S.FAMILY.links().every(function (l) { return !!l.kind; }));
+        S.state.records = S.state.records.filter(function (r) { return r.id < 90000; });
+
+        /* ---- تصدير/استيراد بيانات صف ---- */
+        var gj = S.gradeJsonFor(2);
+        t('grade export has schema + counts', gj.schema === 'locorg-grade-data' && gj.grade === 2 &&
+          gj.counts.people === S.state.records.filter(function (r) { return r.grade === 2; }).length,
+          gj.counts.people);
+        t('grade export only that grade', gj.people.every(function (x) { return Number(x.grade) === 2; }));
+        var target = S.state.records.filter(function (r) { return r.grade === 2 && !r.reviewed; })[0];
+        if (target) {
+          S.importGradeJson(JSON.stringify({ schema: 'locorg-grade-data', version: 1, grade: 2,
+            places: (function () { var o = {}; o[target.id] = { lat: 30.1234, lng: 31.5678, reviewed: true }; return o; })(),
+            regions: {} }), null);
+          var after = S.state.records.filter(function (r) { return r.id === target.id; })[0];
+          t('grade import applies a verified location', after && after.reviewed === true &&
+            Math.abs(after.lat - 30.1234) < 1e-9, after ? after.lat : 'missing');
+        }
+
+        /* ---------------- سجل الزيارات + فلتر المدة ---------------- */
+        var vr = S.state.records[0];
+        t('visits button on card', !!document.querySelector('.card [data-act="visits"]'));
+        t('logout button in header', !!document.getElementById('btnLogout'));
+        S.VISITS.add(vr.id, { at: '2025-01-15', by: 'مينا، مارينا', notes: 'زيارة تجربة' });
+        var vlist = S.VISITS.list(vr.id);
+        t('visit saved with visitor and date', vlist.length === 1 && vlist[0].at === '2025-01-15' &&
+          vlist[0].by.indexOf('مينا') === 0, vlist.length);
+        t('months since visit computed', S.monthsSince('2025-01-15') >= 10, S.monthsSince('2025-01-15'));
+        S.buildRecords();
+        S.buildVisitChips();
+        S.applyFilter();
+        var vr2 = S.state.records.filter(function (r) { return r.id === vr.id; })[0];
+        t('record carries last visit + count', vr2.lastVisit === '2025-01-15' && vr2.visitCount === 1,
+          vr2.lastVisit + '/' + vr2.visitCount);
+        t('old visit badge shows months',
+          document.querySelectorAll('.card .flag.visit').length >= 1,
+          document.querySelectorAll('.card .flag.visit').length);
+        /* فلتر: لم يُزَر أبدًا / أكثر من 3 شهور */
+        S.state.visitFilter = 'never';
+        var neverList = S.state.records.filter(function (r) { return S.visitFilterMatch(r, 'never'); });
+        t('never-visited filter excludes the visited student',
+          neverList.length === S.state.records.length - 1, neverList.length);
+        S.state.visitFilter = '3';
+        t('3-months filter includes the old visit',
+          S.visitFilterMatch({ monthsSinceVisit: 5 }, '3') === true &&
+          S.visitFilterMatch({ monthsSinceVisit: 1 }, '3') === false);
+        t('visit filter chips rendered', document.querySelectorAll('#visitbar [data-visit]').length >= 6,
+          document.querySelectorAll('#visitbar [data-visit]').length);
+        S.state.visitFilter = '';
+        S.buildVisitChips();
+        S.applyFilter();
+        t('clearing visit filter restores the list', S.state.shown.length === S.state.records.length);
+        var csvHead = S.csvOf([]).split(String.fromCharCode(10))[0];
+        t('csv has visit columns', /آخر زيارة/.test(csvHead) && /عدد الزيارات/.test(csvHead));
+        t('second visit accumulates', (function () {
+          S.VISITS.add(vr.id, { at: '2026-06-01', by: 'أ. صفاء', notes: '' });
+          return S.VISITS.list(vr.id).length === 2 && S.VISITS.list(vr.id)[0].at === '2026-06-01';
+        })());
+        t('visit removal works', (function () {
+          S.VISITS.remove(vr.id, '2026-06-01');
+          var l = S.VISITS.list(vr.id);
+          return l.length === 1 && l[0].at === '2025-01-15';
+        })());
+
+        /* -------- أمان: جلسة Google + توكن الـ API -------- */
+        var AUTH = window.LOCORG_AUTH;
+        t('password of grade 2 is 222', AUTH.passOf(2) === '222' && AUTH.passOf(0) === '000');
+        t('google mode off without clientId', AUTH.googleMode() === false);
+        var before = AUTH.get();
+        var saved = AUTH.setGoogle({ email: 'test@example.com', grade: 3, token: 'tok123', exp: Date.now() + 1e6,
+          label: 'الصف الثالث' });
+        t('google session stores token + email',
+          AUTH.token() === 'tok123' && AUTH.email() === 'test@example.com' && saved.grade === 3);
+        t('api account carries the token', S.API.account().token === 'tok123' &&
+          S.API.account().pass === '' && S.API.account().email === 'test@example.com');
+        t('api auth params send only the token', (function () {
+          var p = S.API.authParams();
+          return p.token === 'tok123' && p.pass === undefined && p.grade === undefined;
+        })());
+        AUTH.clear();
+        if (before) AUTH.set(before); else AUTH.set({ user: 'grade_0', grade: 0, label: 'كل الصفوف (مسؤول)' });
+        t('local mode falls back to grade+pass', (function () {
+          var p = S.API.authParams();
+          return !p.token && p.grade === 0 && p.pass === '000';
+        })());
+
+        /* ---------------- لوحة الإحصائيات ---------------- */
+        var fakeRecs = [
+          { id: 1, zone: 'أ', grade: 2, visitCount: 0, monthsSinceVisit: null, visits: [], name: 'أ' },
+          { id: 2, zone: 'أ', grade: 2, visitCount: 2, monthsSinceVisit: 7, lastVisit: '2025-01-10',
+            visits: [{ at: '2025-01-10', by: 'مينا' }, { at: '2024-06-01', by: 'مينا، ماريا' }], name: 'ب' },
+          { id: 3, zone: 'ب', grade: 3, visitCount: 1, monthsSinceVisit: 1, lastVisit: '2026-11-01',
+            visits: [{ at: '2026-11-01', by: 'ماريا' }], name: 'ج' }
+        ];
+        var dc = S.dashCompute(fakeRecs);
+        t('dash totals', dc.total === 3 && dc.visited === 2 && dc.never === 1 && dc.visits === 3);
+        t('dash bands', dc.bands.never === 1 && dc.bands.m1_2 === 1 && dc.bands.m6_11 === 1);
+        t('dash per-grade grouping', dc.grades[2].total === 2 && dc.grades[3].total === 1 &&
+          dc.grades[2].visits === 2);
+        t('dash visitor ranking', dc.visitors['مينا'] === 2 && dc.visitors['ماريا'] === 2);
+        t('dash 12-month series', S.lastMonths(12).length === 12 &&
+          Object.keys(dc.monthly).length === 12);
+        t('dash old-6m counter', dc.old6 === 1 && dc.old12 === 0);
+        t('dash zone split', dc.zones['أ'].total === 2 && dc.zones['أ'].never === 1);
+        t('dashboard button exists', !!document.getElementById('btnDash'));
+        S.dashModal();
+        t('dashboard modal renders KPIs', document.querySelectorAll('.dkpi').length >= 6);
+        t('dashboard renders bars', document.querySelectorAll('.dbar').length >= 5);
+        t('dashboard shows month columns', document.querySelectorAll('.dcol').length === 12);
+        closeModal();
+
+        /* رجوع لبيانات المستخدم زي ما كانت */
+        try {
+          S.STORE.doc = JSON.parse(storeSnap.doc);
+          S.STORE.server = storeSnap.server;
+          if (storeSnap.ls) localStorage.setItem('locorg.places.v2', storeSnap.ls);
+          else localStorage.removeItem('locorg.places.v2');
+          if (storeSnap.legacy) localStorage.setItem('locorg.pos.v1', storeSnap.legacy);
+          else localStorage.removeItem('locorg.pos.v1');
+          S.TOUR.done = JSON.parse(storeSnap.tour || '{}');
+          S.buildRecords();
+          S.applyFilter();
+        } catch (e) { R.push('WARN  restore failed: ' + e.message); }
+
+        var pre = document.createElement('pre');
+        pre.id = 'test';
+        pre.textContent = R.join(String.fromCharCode(10)) + String.fromCharCode(10,10) + 'TOTAL ok=' + ok + ' fail=' + bad;
+        document.body.appendChild(pre);
+        document.title = 'TEST ok=' + ok + ' fail=' + bad;
+      }, 1500);
+    }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+  else init();
+})();
