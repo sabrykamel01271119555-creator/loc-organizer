@@ -1335,6 +1335,31 @@
     }
     $('count').textContent = digit(state.shown.length);
     syncFooter();
+    nameDiag();
+  }
+
+  /* تشخيص ظاهر لو الأسماء وصلت فاضية: يقوله بالحرف إيه اللي وصل من الشيت */
+  function nameDiag() {
+    var box = $('nameDiag');
+    if (!box) return;
+    var shown = state.shown || [];
+    var empties = shown.filter(function (r) { return !String(r.name || '').trim(); });
+    if (!shown.length || !empties.length) { box.style.display = 'none'; box.innerHTML = ''; return; }
+    var raw = window.PEOPLE || [];
+    var p0 = raw[0] || {};
+    var keys = Object.keys(p0);
+    var noPhone = shown.filter(function (r) { return !String(r.phone || '').trim(); }).length;
+    box.style.display = '';
+    box.innerHTML = '⚠️ <b>' + digit(empties.length) + ' من ' + digit(shown.length) +
+      '</b> سجل من غير اسم · من غير موبايل: <b>' + digit(noPhone) + '</b>' +
+      ' · المصدر: <b>' + (PEOPLE_SRC.fromSheet ? 'Google Sheets' : 'data.js (محلي)') + '</b>' +
+      ' · سجلات خام: <b>' + digit(raw.length) + '</b>' +
+      '<br>حقول أول سجل: <code dir="ltr">' + esc(keys.join(' · ')) + '</code>' +
+      '<br><code>name</code> = <code dir="ltr">' +
+      esc(JSON.stringify(String(p0.name == null ? '' : p0.name))) + '</code>' +
+      (p0.Name != null ? ' · <code>Name</code> = <code dir="ltr">' +
+        esc(JSON.stringify(String(p0.Name))) + '</code>' : '') +
+      '<br>ابعتلي الصورة دي أو نفّذ <b>⚙️ ← 🔌 اختبار الاتصال</b> وابعت سطر «👤 الحساب».';
   }
 
   /* ---- ترتيب القائمة: رقم الكشف / الاسم / المنطقة ---- */
