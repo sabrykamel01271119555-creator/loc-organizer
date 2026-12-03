@@ -237,7 +237,7 @@
   /*      كل تعديل (إحداثيات / اعتماد / ملاحظة) بيتسجل هنا، وبيتحفظ في     */
   /*      المتصفح دايمًا + في الملف locations.json لما التطبيق يعمل على    */
   /*      السيرفر المحلي (node serve.js).                                  */
-  window.LOCORG_BUILD = '2026-12-03.4';
+  window.LOCORG_BUILD = '2026-12-03.5';
 
   /* ------------------------------------------------------------------ */
   function nowISO() { return new Date().toISOString(); }
@@ -565,10 +565,19 @@
           نعتمدها للسجلات غير المراجَعة فقط
        3) إحداثيات حقيقية في الشيت
        4) تقدير من المنطقة/الشارع */
+  /** إحداثيات معقولة (داخل مصر) ومش رقم صحيح زي 30/31 اللي بيبقى placeholder؟ */
+  function realCoord(lat, lng) {
+    lat = +lat; lng = +lng;
+    if (!isFinite(lat) || !isFinite(lng)) return false;
+    if (lat < 22 || lat > 31.9 || lng < 24.5 || lng > 36.2) return false;
+    if (Number.isInteger(lat) && Number.isInteger(lng)) return false;   /* 30/31 */
+    return true;
+  }
+
   function pickLocation(p, saved, basePos) {
     saved = saved || {};
     var grade = Number(p.grade || 0);
-    var hasXls = p.xlsLat != null && p.xlsLng != null;
+    var hasXls = realCoord(p.xlsLat, p.xlsLng);
     var xlsAllowed = hasXls && (p.xlsTrust === 'verified' || (grade === 2 && !saved.reviewed));
     if (saved.lat != null && saved.lng != null) {
       return { lat: +saved.lat, lng: +saved.lng, fixed: true,
@@ -577,7 +586,7 @@
     if (xlsAllowed) {
       return { lat: +p.xlsLat, lng: +p.xlsLng, fixed: true, source: 'xls' };
     }
-    if (p.sheetLat != null && p.sheetLng != null) {
+    if (realCoord(p.sheetLat, p.sheetLng)) {
       return { lat: +p.sheetLat, lng: +p.sheetLng, fixed: false, source: 'sheet' };
     }
     return { lat: basePos ? basePos.lat : 0, lng: basePos ? basePos.lng : 0,
@@ -605,7 +614,7 @@
       if (r.inherited || r.locSource === 'manual') return;
       var i = spreadIdx[k] = (spreadIdx[k] == null ? -1 : spreadIdx[k]) + 1;
       var ang = (i / posCount[k]) * Math.PI * 2 - Math.PI / 2;
-      var rad = 5 + Math.min(28, posCount[k] * 0.9);
+      var rad = 15 + 30 * Math.sqrt(posCount[k]);   /* ٨٨ سجل → ~٣٠٠م = ~٧٠بكسل عند تكبير ١٥ */
       var sh = shift(r.lat, r.lng, Math.cos(ang) * rad, Math.sin(ang) * rad);
       r.lat = sh.lat; r.lng = sh.lng; r.approxPos = true; r.fixed = false;
       if (r.grade == null) r.grade = 0;
@@ -5222,9 +5231,14 @@
                 state.auth || {};
         var recs = state.records || [];
         var empties = recs.filter(function (r) { return !String(r.name || '').trim(); }).length;
+        var coords = {};
+        recs.forEach(function (r) { coords[(+r.lat).toFixed(5) + ',' + (+r.lng).toFixed(5)] = 1; });
         var out = ['session : ' + (a.email || '-') + '  grade=' + a.grade,
                    'lock    : ' + state.lockGrade + '  records=' + recs.length +
                      '  shown=' + (state.shown || []).length + '  emptyNames=' + empties,
+                   'coords  : distinct=' + Object.keys(coords).length +
+                     '  places=' + Object.keys((STORE.doc && STORE.doc.places) || {}).length +
+                     '  geoApprox=' + recs.filter(function (r) { return r.approxPos; }).length,
                    'source  : ' + (window.PEOPLE_SRC && window.PEOPLE_SRC.fromSheet ? 'sheet' : 'data.js') +
                      '  peopleRaw=' + ((window.PEOPLE || []).length), ''];
         recs.slice(0, 5).forEach(function (r) {
@@ -5298,6 +5312,7 @@
       phoneDigits: phoneDigits, cardHTML: cardHTML, renderList: renderList,
       buildGradeChips: buildGradeChips, syncGradeChips: syncGradeChips,
       spreadDuplicates: spreadDuplicates, GEOCODE: GEOCODE, syncRoleUI: syncRoleUI,
+      realCoord: realCoord, pickLocation: pickLocation,
       isLockedGrade: isLockedGrade, gradeLabel: gradeLabel,
       gradeJsonFor: gradeJsonFor, importGradeJson: importGradeJson,
       pickLocation: pickLocation,
@@ -5588,6 +5603,23 @@
           var got = S.GEOCODE.targets().map(function (r) { return r.id; });
           st.records = bak;
           return got.length === 1 && got[0] === 1004;
+        })());
+        /* --- رفض إحداثيات placeholder زي 30/31 اللي في ملف الصف --- */
+        t('placeholder 30/31 rejected as a location',
+          !S.realCoord(30, 31) && !S.realCoord(0, 0));
+        t('real reviewed coordinate accepted', S.realCoord(30.12204, 31.310802));
+        t('outside-Egypt coordinate rejected', !S.realCoord(51.5, -0.12));
+        t('xls placeholder does not win over the estimate', (function () {
+          var picked = S.pickLocation(
+            { grade: 2, xlsLat: 30, xlsLng: 31, xlsTrust: 'unreviewed', address: 'ش', zone: 'المطرية' },
+            {}, { lat: 30.1215, lng: 31.3110 });
+          return picked.source === 'estimate' && picked.lat === 30.1215;
+        })());
+        t('reviewed place still wins', (function () {
+          var picked = S.pickLocation(
+            { grade: 2, xlsLat: 30, xlsLng: 31, xlsTrust: 'unreviewed', address: 'ش', zone: 'ز' },
+            { lat: 30.12204, lng: 31.310802, reviewed: true }, { lat: 30.1215, lng: 31.3110 });
+          return picked.source === 'manual' && picked.fixed === true;
         })());
         t('geocode query carries area + city + country',
           S.GEOCODE.query({ address: '٣ ش محمود الطيب', zone: 'المطرية' })
