@@ -608,6 +608,7 @@
       var rad = 5 + Math.min(28, posCount[k] * 0.9);
       var sh = shift(r.lat, r.lng, Math.cos(ang) * rad, Math.sin(ang) * rad);
       r.lat = sh.lat; r.lng = sh.lng; r.approxPos = true; r.fixed = false;
+      if (r.grade == null) r.grade = 0;
       moved++;
     });
     return moved;
@@ -640,6 +641,7 @@
         lat: pos.lat, lng: pos.lng,
         inherited: saved.inherited || null,
         inheritedFrom: saved.inheritedFrom || '',
+        approxPos: !!saved.approx,
         fixed: (saved.lat != null && saved.lng != null) || xlsTrusted,
         reviewed: !!saved.reviewed,
         reviewedAt: saved.reviewedAt || '',
@@ -2359,6 +2361,119 @@
       html += '<option value="0">كل الصفوف — ' + digit((window.PEOPLE || []).length) + ' (نسخة المسؤول)</option>';
     }
     return html;
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* 10.f) تحديد المواقع تلقائيًا من العنوان (Google Geocoding)           */
+  /*       بيحفظ النتيجة كموقع تقديري — ما بيمسحش أي موقع يدوي أو معتمد.  */
+  /* ------------------------------------------------------------------ */
+  var GEOCODE = {
+    running: false, stop: false, done: 0, total: 0, ok: 0, fail: 0,
+
+    targets: function () {
+      return (state.records || []).filter(function (r) {
+        if (r.fixed && r.locSource === 'manual') return false;   /* موقع المستخدم */
+        if (r.inherited) return false;                           /* منقول من العائلة */
+        if (r.reviewed) return false;                            /* معتمد — ممنوع اللمس */
+        if (r.locSource === 'xls' && !r.approxPos) return false; /* إحداثيات صف موثوقة */
+        return String(r.address || '').length >= 6;
+      });
+    },
+
+    query: function (r) {
+      return [r.address, r.zone, 'المطرية', 'القاهرة', 'مصر']
+        .filter(Boolean).join('، ');
+    },
+
+    /* Google Maps Geocoder لو محمّل، وإلا REST بالـkey */
+    geocode: function (r) {
+      if (window.google && google.maps && google.maps.Geocoder) {
+        return new Promise(function (resolve, reject) {
+          new google.maps.Geocoder().geocode(
+            { address: GEOCODE.query(r), region: 'EG', language: 'ar' },
+            function (res, st) {
+              if (st === 'OK' && res && res[0]) {
+                var loc = res[0].geometry.location;
+                resolve({ lat: loc.lat(), lng: loc.lng() });
+              } else reject(new Error(String(st || 'فشل')));
+            });
+        });
+      }
+      var key = String(state.googleKey || '').trim();
+      if (!key) return Promise.reject(new Error('مفتاح Google Maps غير مضبوط — ⚙️ الإعدادات'));
+      var url = 'https://maps.googleapis.com/maps/api/geocode/json?language=ar&region=EG&key=' +
+        encodeURIComponent(key) + '&address=' + encodeURIComponent(GEOCODE.query(r));
+      return fetch(url).then(function (r2) { return r2.json(); }).then(function (j) {
+        if (j && j.status === 'OK' && j.results && j.results[0]) {
+          var g = j.results[0].geometry.location;
+          return { lat: g.lat, lng: g.lng };
+        }
+        throw new Error(String((j && j.status) || 'فشل'));
+      });
+    },
+
+    run: function () {
+      if (this.running) { this.stop = true; showBanner('⏹️ بوقف التحديد التلقائي بعد العنصر الحالي…'); return; }
+      var list = this.targets();
+      if (!list.length) {
+        showBanner('✅ كل الطلبة عندهم مواقع محدّدة أو معتمدة — مفيش حاجة للتحديد التلقائي.');
+        setTimeout(function () { showBanner(null); }, 3600);
+        return;
+      }
+      var hasG = !!(window.google && google.maps && google.maps.Geocoder);
+      if (!hasG && !String(state.googleKey || '').trim()) {
+        showBanner('⚠️ مفتاح Google Maps غير مضبوط — ⚙️ ← الإعدادات ← مفتاح الخرائط، ثم جرّب تاني.');
+        setTimeout(function () { showBanner(null); }, 5200);
+        return;
+      }
+      var self = this;
+      this.running = true; this.stop = false; this.done = 0; this.ok = 0; this.fail = 0;
+      this.total = list.length;
+
+      function step(i) {
+        if (self.stop || i >= list.length) return finish();
+        var r = list[i];
+        self.geocode(r).then(function (g) {
+          var place = STORE.doc.places[r.id] || (STORE.doc.places[r.id] = {});
+          place.lat = +g.lat; place.lng = +g.lng; place.approx = true;
+          place.geo = 'Google'; place.at = nowISO();
+          place.note = 'تحديد تلقائي من العنوان';
+          r.lat = +g.lat; r.lng = +g.lng; r.approxPos = true; r.fixed = true;
+          self.ok++;
+        }).catch(function () { self.fail++; }).then(function () {
+          self.done++;
+          showBanner('🎯 تحديد تلقائي… ' + digit(self.done) + ' / ' + digit(self.total) +
+            ' · نجح: ' + digit(self.ok) + ' · فشل: ' + digit(self.fail) +
+            (self.stop ? ' — بيوقف' : ''));
+          if (self.done % 8 === 0) STORE.persistSheets(function () {});
+          setTimeout(function () { step(i + 1); }, 320);
+        });
+      }
+
+      function finish() {
+        self.running = false;
+        STORE.persistSheets(function () {
+          buildRecords(); renderList();
+          if (state.engine) { state.engine.render(state.shown); state.engine.fitAll(state.shown); }
+          showBanner('✅ خلص التحديد التلقائي — نجح: ' + digit(self.ok) +
+            ' · فشل: ' + digit(self.fail) + ' · محفوظ في Google Sheets');
+          setTimeout(function () { showBanner(null); }, 5200);
+        });
+      }
+
+      step(0);
+    }
+  };
+
+  /* الأدوات الظاهرة حسب الدور: المسؤول يشوف الكل، حساب الصف يشوف أدواته فقط */
+  function syncRoleUI() {
+    var admin = isAdmin();
+    var app = $('app');
+    if (app) { app.classList.toggle('role-grade', !admin); app.classList.toggle('role-admin', admin); }
+    ['adminGroup', 'btnGeocode'].forEach(function (id) {
+      var el = $(id);
+      if (el) el.style.display = admin ? '' : 'none';
+    });
   }
 
   /* ------------------------------------------------------------------ */
@@ -4701,6 +4816,7 @@
       state.cluster = !state.cluster;
       saveCfg();
       syncClusterBtn();
+    syncRoleUI();
       if (state.engine) { state.engine.render(state.shown); }
       showBanner(state.cluster
         ? '📌 التجميع مفعّل: الدبابيس القريبة تتجمع في دايرة بعددها (قرّب الخريطة تتفكك).'
@@ -4766,6 +4882,14 @@
     };
     $('btnExport').onclick = exportModal;
     $('btnSettings').onclick = settingsModal;
+    if ($('btnGeocode')) $('btnGeocode').onclick = function () { GEOCODE.run(); };
+    if ($('btnFold')) {
+      $('btnFold').onclick = function () {
+        var app = $('app');
+        var folded = app.classList.toggle('fold-tools');
+        $('btnFold').textContent = folded ? '⌄ الأدوات' : '⌃ الأدوات';
+      };
+    }
     $('btnList').onclick = function () { $('side').classList.toggle('open'); };
     $('placeCancel').onclick = stopPlacing;
     $('modal').addEventListener('click', function (e) { if (e.target.id === 'modal') closeModal(); });
@@ -5061,6 +5185,30 @@
     bind();
     startEngine();
 
+    /* ?ovf=1 — تشخيص تجاوز العرض (موبايل): أي عنصر خارج الشاشة */
+    if (location.search.indexOf('ovf=1') >= 0) {
+      setTimeout(function () {
+        var out = ['innerWidth=' + innerWidth + ' scrollW=' + document.documentElement.scrollWidth +
+                   ' bodyScrollW=' + document.body.scrollWidth];
+        var all = document.querySelectorAll('body *'), bad = [];
+        for (var i = 0; i < all.length; i++) {
+          var el = all[i], r = el.getBoundingClientRect();
+          if (!r.width || !r.height) continue;
+          if (r.right > innerWidth + 1 || r.left < -1) {
+            bad.push(el.tagName.toLowerCase() + (el.id ? '#' + el.id : '') +
+              (el.className && typeof el.className === 'string' ? '.' + el.className.split(' ')[0] : '') +
+              ' [' + Math.round(r.left) + '..' + Math.round(r.right) + ' w=' + Math.round(r.width) + ']');
+          }
+        }
+        out.push('offenders=' + bad.length);
+        out = out.concat(bad.slice(0, 30));
+        var pre = document.createElement('pre');
+        pre.id = 'ovfBox';
+        pre.textContent = out.join(String.fromCharCode(10));
+        document.body.appendChild(pre);
+      }, 6000);
+    }
+
     /* ?dump=1 — لوحة تشخيص للقراءة فقط: بتورّي اسم أول سجلات زي ما الواجهة شايفاه */
     if (location.search.indexOf('dump=1') >= 0) {
       var dbox = document.createElement('pre');
@@ -5149,7 +5297,7 @@
       phoneDupMap: phoneDupMap, isSharedPhone: isSharedPhone, refreshPhoneDup: refreshPhoneDup,
       phoneDigits: phoneDigits, cardHTML: cardHTML, renderList: renderList,
       buildGradeChips: buildGradeChips, syncGradeChips: syncGradeChips,
-      spreadDuplicates: spreadDuplicates,
+      spreadDuplicates: spreadDuplicates, GEOCODE: GEOCODE, syncRoleUI: syncRoleUI,
       isLockedGrade: isLockedGrade, gradeLabel: gradeLabel,
       gradeJsonFor: gradeJsonFor, importGradeJson: importGradeJson,
       pickLocation: pickLocation,
@@ -5405,6 +5553,46 @@
         t('shown-count box matches the list',
           document.getElementById('gradeCount').textContent === digit(st.shown.length),
           document.getElementById('gradeCount').textContent);
+
+        /* --- شريط الأدوات حسب الدور + التحديد التلقائي --- */
+        t('admin sees the admin toolbar group', (function () {
+          var bakGet = window.LOCORG_AUTH && window.LOCORG_AUTH.get;
+          st.auth = { email: 'grade_0', grade: 0, token: 'x' };
+          if (window.LOCORG_AUTH) window.LOCORG_AUTH.get = function () { return st.auth; };
+          S.syncRoleUI();
+          var g = document.getElementById('adminGroup');
+          var vis = !!g && g.style.display !== 'none';
+          if (window.LOCORG_AUTH && bakGet) window.LOCORG_AUTH.get = bakGet;
+          return vis;
+        })());
+        t('grade account hides the admin toolbar group', (function () {
+          var bakGet = window.LOCORG_AUTH && window.LOCORG_AUTH.get;
+          st.auth = { email: 'grade_2', grade: 2, token: 'x' };
+          if (window.LOCORG_AUTH) window.LOCORG_AUTH.get = function () { return st.auth; };
+          S.syncRoleUI();
+          var g = document.getElementById('adminGroup');
+          var hidden = !!g && g.style.display === 'none';
+          var cls = document.getElementById('app').classList.contains('role-grade');
+          st.auth = { email: 'grade_0', grade: 0, token: 'x' };
+          if (window.LOCORG_AUTH && bakGet) window.LOCORG_AUTH.get = bakGet;
+          S.syncRoleUI();
+          return hidden && cls;
+        })());
+        t('geocode targets skip manual / xls-trusted / reviewed', (function () {
+          var t1 = { id: 1001, lat: 1, lng: 1, fixed: true, locSource: 'manual', address: 'ش ١' };
+          var t2 = { id: 1002, lat: 1, lng: 1, fixed: true, locSource: 'xls', address: 'ش ٢' };
+          var t3 = { id: 1003, lat: 1, lng: 1, fixed: false, reviewed: true, address: 'ش ٣' };
+          var t4 = { id: 1004, lat: 1, lng: 1, fixed: false, locSource: 'estimate',
+                     address: '٣ ش محمود الطيب امام سنترال المطرية' };
+          var bak = st.records; st.records = [t1, t2, t3, t4];
+          var got = S.GEOCODE.targets().map(function (r) { return r.id; });
+          st.records = bak;
+          return got.length === 1 && got[0] === 1004;
+        })());
+        t('geocode query carries area + city + country',
+          S.GEOCODE.query({ address: '٣ ش محمود الطيب', zone: 'المطرية' })
+            .indexOf('المطرية، القاهرة، مصر') >= 0,
+          S.GEOCODE.query({ address: '٣ ش محمود الطيب', zone: 'المطرية' }));
         st.filterGrade = 2; S.applyFilter();
         t('grade filter keeps only grade 2', st.shown.length > 0 && st.shown.every(function (r) { return r.grade === 2; }),
           st.shown.length);
