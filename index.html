@@ -105,13 +105,13 @@
   }
   .card:hover{border-color:#c3d1e8; box-shadow:0 3px 10px rgba(18,32,58,.07)}
   .card.active{border-color:var(--brand2); box-shadow:0 0 0 2px #2c5aa033}
-  .card .row1{display:flex; align-items:center; gap:8px}
+  .card .row1{display:flex; align-items:center; gap:8px; flex-wrap:wrap}
   .pin-no{
     width:24px;height:24px;border-radius:50%; display:grid;place-items:center; flex:none;
     font-size:11.5px; font-weight:700; color:#fff; box-shadow:0 1px 3px rgba(0,0,0,.25);
   }
-  .card .nm{font-size:13.5px; font-weight:600; line-height:1.35; flex:1 1 auto; min-width:0;
-    overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+  .card .nm{font-size:13.5px; font-weight:600; line-height:1.35; flex:1 1 9em; min-width:9em;
+    overflow-wrap:anywhere; white-space:normal; text-align:right}
   .card .flag{font-size:10.5px; border-radius:6px; padding:2px 5px; background:#e7f6ef; color:var(--ok); flex:none}
   .card .adr{font-size:12px; color:var(--muted); margin:5px 2px 0; line-height:1.45;
     display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden}
@@ -199,7 +199,8 @@
   .chip.ok.on{background:var(--ok); border-color:var(--ok)}
   .chip.pend.on{background:var(--warn); border-color:var(--warn)}
   .card.reviewed{border-color:#b7e4cf; background:#fbfefc}
-  .card .badges{display:flex; gap:5px; flex:none; align-items:center}
+  .card .badges{display:flex; gap:5px; flex:1 1 100%; align-items:center; flex-wrap:wrap;
+    order:9; margin-top:2px}
   .card .flag.rev{background:#e7f6ef; color:var(--ok)}
   .card .flag.pend{background:#fff4e6; color:var(--warn)}
   .card .flag.xls{background:#e8f1fb; color:#1f5c9e}
@@ -611,7 +612,6 @@
       <div class="statusbar visitbar" id="visitbar"></div>
     </div>
     <div class="panel" id="panelStatus">
-      <div class="statusbar grades" id="grades"></div>
       <div class="statusbar" id="statusbar"></div>
     </div>
   </div>
@@ -623,6 +623,7 @@
         <span id="countLbl">عنوان</span>
         <span class="mini" id="fixedCount"></span>
       </div>
+      <div class="statusbar grades" id="grades" style="margin:0 0 6px; border-radius:9px"></div>
       <div class="sortbar" id="sortbar"></div>
       <div id="reviewBar">
         <div class="r1">
@@ -717,5 +718,21 @@
 <script src="data.js?v=8"></script>
 <script src="auth.js?v=8"></script>
 <script src="app.js?v=8"></script>
+<script>
+/* لو صفحة HTML قديمة محفوظة في الكاش: نعيد التحميل مرة واحدة بعنوان جديد */
+setTimeout(function () {
+  try {
+    var want = (window.LOCORG_CONFIG && window.LOCORG_CONFIG.appVersion) || '';
+    var got = window.LOCORG_BUILD || '';
+    if (want && got && want !== got) {
+      var k = 'locorg.heal.' + want;
+      if (!sessionStorage.getItem(k)) {
+        sessionStorage.setItem(k, '1');
+        location.replace(location.pathname + '?b=' + Date.now() + (location.hash || ''));
+      }
+    }
+  } catch (e) {}
+}, 700);
+</script>
 </body>
 </html>

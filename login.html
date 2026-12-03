@@ -323,5 +323,21 @@
   });
 })();
 </script>
+<script>
+/* لو صفحة HTML قديمة محفوظة في الكاش: نعيد التحميل مرة واحدة بعنوان جديد */
+setTimeout(function () {
+  try {
+    var want = (window.LOCORG_CONFIG && window.LOCORG_CONFIG.appVersion) || '';
+    var got = window.LOCORG_BUILD || '';
+    if (want && got && want !== got) {
+      var k = 'locorg.heal.' + want;
+      if (!sessionStorage.getItem(k)) {
+        sessionStorage.setItem(k, '1');
+        location.replace(location.pathname + '?b=' + Date.now() + (location.hash || ''));
+      }
+    }
+  } catch (e) {}
+}, 700);
+</script>
 </body>
 </html>
