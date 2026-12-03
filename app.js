@@ -591,6 +591,28 @@
     return !!(a && Number(a.grade) > 0);
   }
 
+  /** إحداثيات ملف الصف المتكررة بتحطّ عشرات الدبابيس فوق بعض — نوزّعهم حلقة حول النقطة.
+   *  الموقع اليدوي/المعتمد من المستخدم ما بيتغيّرش أبدًا. بيرجّع عدد السجلات اللي اتوزّعت. */
+  function spreadDuplicates(records) {
+    var posCount = {}, spreadIdx = {}, moved = 0;
+    (records || []).forEach(function (r) {
+      var k = (+r.lat).toFixed(5) + ',' + (+r.lng).toFixed(5);
+      posCount[k] = (posCount[k] || 0) + 1;
+    });
+    (records || []).forEach(function (r) {
+      var k = (+r.lat).toFixed(5) + ',' + (+r.lng).toFixed(5);
+      if (posCount[k] < 2) return;
+      if (r.inherited || r.locSource === 'manual') return;
+      var i = spreadIdx[k] = (spreadIdx[k] == null ? -1 : spreadIdx[k]) + 1;
+      var ang = (i / posCount[k]) * Math.PI * 2 - Math.PI / 2;
+      var rad = 5 + Math.min(28, posCount[k] * 0.9);
+      var sh = shift(r.lat, r.lng, Math.cos(ang) * rad, Math.sin(ang) * rad);
+      r.lat = sh.lat; r.lng = sh.lng; r.approxPos = true; r.fixed = false;
+      moved++;
+    });
+    return moved;
+  }
+
   function buildRecords() {
     state.lockGrade = isLockedGrade();       /* المسؤول (0) لازم يشوف شريط الصفوف دايمًا */
     var base = computePositions(window.PEOPLE);
@@ -625,6 +647,8 @@
         note: saved.note || ''
       };
     });
+    spreadDuplicates(state.records);
+
     var vIdx = VISITS.index();
     state.records.forEach(function (r, i) {
       r.tno = r.no; r.no = i + 1; r.color = zoneOf(r.zone).color;
@@ -708,6 +732,10 @@
            '" title="آخر زيارة: ' + esc(r.lastVisit) + (r.visitedBy ? ' — ' + esc(r.visitedBy) : '') +
            '">🗓️ ' + esc(r.lastVisit.slice(5)) + ' · قبل ' + digit(r.monthsSinceVisit) +
            (r.monthsSinceVisit === 0 ? ' شهر' : ' شهر') + '</span>';
+    }
+    if (r.approxPos) {
+      h += '<span class="flag approx" title="أكثر من طالب على نفس الإحداثيات — الدبوس موزّع حول النقطة">' +
+           '📍 موقع تقديري</span>';
     }
     if (isSharedPhone(r)) {
       h += '<span class="flag shared" title="هذا الرقم مسجّل لأكثر من طالب — غالبًا أشقاء">' +
@@ -1261,7 +1289,7 @@
     var bar = $('grades');
     if (!bar) return;
     state.lockGrade = isLockedGrade();
-    if (state.lockGrade) {          /* حساب صف واحد: نفس التصميم القديم بدون شريط الصفوف */
+    if (state.lockGrade) {          /* حساب صف واحد: مفيش اختيار صفوف */
       bar.innerHTML = '';
       bar.style.display = 'none';
       return;
@@ -1271,33 +1299,40 @@
       var g = r.grade || 0;
       counts[g] = (counts[g] || 0) + 1;
     });
-    var grades = Object.keys(counts).map(Number).filter(function (g) { return g > 0; })
-      .sort(function (a, b) { return a - b; });
-    if (!grades.length) { bar.innerHTML = ''; bar.style.display = 'none'; return; }
+    var present = Object.keys(counts).map(Number).filter(function (g) { return g > 0; })
+      .sort(function (x, y) { return x - y; });
+    var all = [1, 2, 3, 4, 5, 6];
+    present.forEach(function (g) { if (all.indexOf(g) < 0) all.push(g); });
+    all.sort(function (x, y) { return x - y; });
+
     bar.style.display = '';
-    var html = '<span class="lbl">الصف:</span>';
-    html += '<button class="chip sm on" data-grade="">الكل <span class="n">' + digit(state.records.length) + '</span></button>';
-    grades.forEach(function (g) {
-      html += '<button class="chip sm" data-grade="' + g + '">ص' + digit(g) +
-              ' <span class="n">' + digit(counts[g]) + '</span></button>';
+    var html = '<label class="lbl" for="gradeSel">الصف</label>' +
+      '<select id="gradeSel" aria-label="اختيار الصف">' +
+      '<option value="">كل الصفوف — ' + digit(state.records.length) + ' طالب</option>';
+    all.forEach(function (g) {
+      var n = counts[g] || 0;
+      html += '<option value="' + g + '">' + esc(gradeLabel(g)) + ' — ' + digit(n) +
+              ' طالب' + (n ? '' : ' (فارغ)') + '</option>';
     });
     if (counts[0]) {
-      html += '<button class="chip sm" data-grade="0">بدون صف <span class="n">' + digit(counts[0]) + '</span></button>';
+      html += '<option value="0">بدون صف — ' + digit(counts[0]) + ' طالب</option>';
     }
-    if (grades.length === 1) {
-      html += '<span class="hint" style="margin-inline-start:6px">' +
-        'الصفوف التانية لسه مش مرفوعة — ⚙️ ← 📄 رفع ملف صف</span>';
+    html += '</select>' +
+      '<div class="gcount" title="عدد الطلبة الظاهرين بعد كل الفلاتر والبحث">' +
+      '<b id="gradeCount">' + digit((state.shown || state.records).length) + '</b>' +
+      '<span>طالب معروض</span></div>';
+    if (!present.length) {
+      html += '<span class="hint">لا يوجد طلبة بعد — ⚙️ ← 📄 رفع ملف صف</span>';
     }
     bar.innerHTML = html;
     syncGradeChips();
   }
+
   function syncGradeChips() {
-    if (!$('grades')) return;
-    Array.prototype.forEach.call($('grades').querySelectorAll('.chip'), function (c) {
-      var v = c.dataset.grade;
-      var want = state.filterGrade == null ? '' : String(state.filterGrade);
-      c.classList.toggle('on', v === want);
-    });
+    var sel = $('gradeSel');
+    if (sel) sel.value = state.filterGrade == null ? '' : String(state.filterGrade);
+    var c = $('gradeCount');
+    if (c) c.textContent = digit((state.shown || []).length);
   }
 
   function cardHTML(r) {
@@ -1337,6 +1372,7 @@
     }
     $('count').textContent = digit(state.shown.length);
     syncFooter();
+    syncGradeChips();
     nameDiag();
   }
 
@@ -4673,13 +4709,12 @@
     };
     syncClusterBtn();
     if ($('grades')) {
-      $('grades').addEventListener('click', function (e) {
-        var chip = e.target.closest('[data-grade]');
-        if (!chip) return;
-        var v = chip.dataset.grade;
+      $('grades').addEventListener('change', function (e) {
+        var sel = e.target.closest('#gradeSel');
+        if (!sel) return;
+        var v = sel.value;
         state.filterGrade = v === '' ? null : Number(v);
         saveCfg();
-        syncGradeChips();
         applyFilter();
         if (state.engine) state.engine.fitAll(state.shown);
       });
@@ -5113,6 +5148,8 @@
       FAMILY: FAMILY, phonesOfRecord: phonesOfRecord, buildGradeChips: buildGradeChips,
       phoneDupMap: phoneDupMap, isSharedPhone: isSharedPhone, refreshPhoneDup: refreshPhoneDup,
       phoneDigits: phoneDigits, cardHTML: cardHTML, renderList: renderList,
+      buildGradeChips: buildGradeChips, syncGradeChips: syncGradeChips,
+      spreadDuplicates: spreadDuplicates,
       isLockedGrade: isLockedGrade, gradeLabel: gradeLabel,
       gradeJsonFor: gradeJsonFor, importGradeJson: importGradeJson,
       pickLocation: pickLocation,
@@ -5247,6 +5284,25 @@
           S.renderList();
           return n === S.state.phoneDup[dig];
         })());
+        t('duplicate coordinates get spread (map shows every pin)', (function () {
+          var recs = [];
+          for (var i = 0; i < 30; i++) recs.push({ id: i + 1, lat: 30.1325, lng: 31.3121,
+            locSource: 'xls', fixed: true });
+          recs.push({ id: 99, lat: 30.1325, lng: 31.3121, locSource: 'manual', fixed: true });
+          var moved = S.spreadDuplicates(recs);
+          var uniq = {};
+          recs.forEach(function (r) { uniq[(+r.lat).toFixed(6) + ',' + (+r.lng).toFixed(6)] = 1; });
+          var manual = recs.filter(function (r) { return r.id === 99; })[0];
+          return moved === 30 && Object.keys(uniq).length === 31 &&
+                 manual.lat === 30.1325 && manual.lng === 31.3121 &&
+                 recs[0].approxPos === true;
+        })());
+        t('unique coordinates are left untouched', (function () {
+          var recs = [{ id: 1, lat: 30.1, lng: 31.3, locSource: 'xls', fixed: true },
+                      { id: 2, lat: 30.2, lng: 31.4, locSource: 'xls', fixed: true }];
+          var moved = S.spreadDuplicates(recs);
+          return moved === 0 && recs[0].lat === 30.1 && !recs[0].approxPos;
+        })());
         t('no shared badge when no duplicates', (function () {
           var bak = st.records;
           st.records = [{ id: -1, no: 1, name: 'وحيد', phone: FQ + '8', address: 'ش', zone: 'ز',
@@ -5336,8 +5392,19 @@
           built.indexOf('APPCODE') > 0 && built.indexOf('DATACODE') > 0);
 
         /* ---------------- الصفوف ---------------- */
-        t('grade chips rendered', document.querySelectorAll('#grades [data-grade]').length >= 2,
-          document.querySelectorAll('#grades [data-grade]').length);
+        t('grade dropdown present', !!document.getElementById('gradeSel'));
+        t('grade dropdown lists all + 6 grades',
+          document.querySelectorAll('#gradeSel option').length >= 7,
+          document.querySelectorAll('#gradeSel option').length);
+        t('grade dropdown keeps every grade 1..6',
+          (function () {
+            var vals = Array.prototype.map.call(
+              document.querySelectorAll('#gradeSel option'), function (o) { return o.value; });
+            return ['1','2','3','4','5','6',''].every(function (v) { return vals.indexOf(v) >= 0; });
+          })(), document.querySelectorAll('#gradeSel option').length);
+        t('shown-count box matches the list',
+          document.getElementById('gradeCount').textContent === digit(st.shown.length),
+          document.getElementById('gradeCount').textContent);
         st.filterGrade = 2; S.applyFilter();
         t('grade filter keeps only grade 2', st.shown.length > 0 && st.shown.every(function (r) { return r.grade === 2; }),
           st.shown.length);
