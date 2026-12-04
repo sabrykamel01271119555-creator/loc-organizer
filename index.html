@@ -46,6 +46,12 @@
   .search input:focus{background:#fff; color:var(--ink); border-color:#fff}
   .search input:focus::placeholder{color:#93a0b5}
   .search .ico{position:absolute; inset-inline-start:10px; top:50%; transform:translateY(-50%); opacity:.8; pointer-events:none}
+  .search .qgo{
+    position:absolute; inset-inline-start:4px; top:50%; transform:translateY(-50%);
+    border:0; background:#ffffff26; color:#fff; border-radius:8px; width:30px; height:30px;
+    display:none; place-items:center; font-size:14px; cursor:pointer;
+  }
+  @media (max-width:880px){ .search .qgo{display:grid} }
   .btn{
     border:1px solid #ffffff33; background:#ffffff1a; color:#fff; padding:8px 12px; border-radius:10px;
     font-size:13px; font-family:inherit; cursor:pointer; display:inline-flex; align-items:center; gap:6px;
@@ -562,7 +568,21 @@
   #listToggle{display:none}
   @media (max-width:880px){
     #app{height:100dvh; min-height:0}
-    header.top{padding:8px 9px; gap:8px; flex-wrap:wrap; overflow:visible}
+    header.top{padding:6px 8px; gap:6px; flex-wrap:nowrap; overflow:visible; align-items:center}
+    header.top .brand{flex:0 0 auto; min-width:0}
+    header.top .search{flex:1 1 auto; min-width:0; margin:0}
+    header.top .btn{flex:0 0 auto}
+    /* الأدوات بتبقى في لوحة منسدلة تُفتح بزر ⋯ — الخريطة تاخد باقي الشاشة */
+    .hgroups{
+      display:none; position:fixed; inset-block-start:56px; inset-inline:6px; z-index:1300;
+      background:#1b3157; border:1px solid #ffffff33; border-radius:14px; padding:8px;
+      max-height:min(62vh,460px); overflow:auto; box-shadow:0 14px 40px rgba(0,0,0,.35);
+      flex-direction:column; gap:6px;
+    }
+    #app.tools-open .hgroups{display:flex}
+    #app.tools-open .hgroups .hgroup{flex:1 1 auto}
+    #btnFold{display:inline-flex}
+    #app.tools-open #btnFold{background:#fff; color:var(--brand); border-color:#fff}
     header.top .brand{gap:7px}
     header.top .brand h1{font-size:13px; max-width:none; white-space:normal}
     header.top .brand small{display:none}
@@ -573,8 +593,6 @@
     .hgroup{flex:1 1 100%; padding:5px 7px; gap:5px; flex-wrap:wrap}
     .hgroup .glabel{display:block; flex:1 1 100%; font-size:10px; opacity:.65; margin-bottom:1px}
     .btn.fold{display:inline-flex; margin-inline-start:auto; flex:none}
-    #app.fold-tools .hgroups{display:none}
-    #app.fold-tools .btn.fold{color:#fff}
     .btn{padding:7px 10px; font-size:12px}
     .btn.filt .n{display:inline-flex}
     main{flex-direction:column; min-height:0}
@@ -604,7 +622,9 @@
     .card .meta{font-size:11px; gap:7px}
     .card .flag{font-size:10px; padding:2px 4px}
     .sbtn{padding:7px 9px; font-size:11.5px}
-    footer{flex-wrap:wrap; font-size:10.5px; padding:6px 9px; gap:6px; white-space:normal}
+    footer{flex-wrap:wrap; font-size:10.5px; padding:6px 9px; gap:6px; white-space:normal; line-height:1.6}
+    footer > *{white-space:normal}
+    header.top .search input{padding-inline-start:40px}
     .banner{white-space:normal; line-height:1.5}
     .map-note{font-size:10px; max-width:calc(100% - 20px); inset-block-end:6px; inset-inline-start:6px; padding:5px 8px}
     .banner{max-width:calc(100% - 16px); width:max-content; font-size:11.5px}
@@ -628,10 +648,11 @@
       </div>
     </div>
     <div class="search">
-      <input id="q" type="search" placeholder="ابحث باسم / عنوان / رقم موبايل…" autocomplete="off" />
-      <span class="ico">🔍</span>
+      <input id="q" type="search" placeholder="ابحث باسم / عنوان / رقم موبايل…" autocomplete="off"
+             enterkeyhint="search" inputmode="search" />
+      <button class="qgo" id="qGo" type="button" title="ابحث">🔍</button>
     </div>
-    <button class="btn fold" id="btnFold" title="طيّ/فتح الأدوات">⌃ الأدوات</button>
+    <button class="btn fold" id="btnFold" title="فتح/غلق الأدوات">⋯ الأدوات</button>
     <nav class="hgroups" id="hgroups" aria-label="أدوات التطبيق">
       <div class="hgroup" data-g="view">
         <span class="glabel">العرض</span>
@@ -774,10 +795,10 @@
 </div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script src="config.js?v=13"></script>
-<script src="data.js?v=13"></script>
-<script src="auth.js?v=13"></script>
-<script src="app.js?v=13"></script>
+<script src="config.js?v=14"></script>
+<script src="data.js?v=14"></script>
+<script src="auth.js?v=14"></script>
+<script src="app.js?v=14"></script>
 <script>
 /* لو صفحة HTML قديمة محفوظة في الكاش: نعيد التحميل مرة واحدة بعنوان جديد */
 setTimeout(function () {

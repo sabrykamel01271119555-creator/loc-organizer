@@ -4806,6 +4806,13 @@
   /* ------------------------------------------------------------------ */
   /* 12) ربط الأحداث                                                      */
   /* ------------------------------------------------------------------ */
+  /** على الموبايل: بعد البحث نفتح لوحة القائمة عشان النتايج تبان */
+  function openListOnMobile() {
+    if (window.innerWidth > 880) return;
+    var side = $('side');
+    if (side) side.classList.add('open');
+  }
+
   function bind() {
     var t = null;
     $('q').addEventListener('input', function (e) {
@@ -4813,6 +4820,33 @@
       clearTimeout(t);
       t = setTimeout(function () { applyFilter(); }, 150);
     });
+    /* Enter (زرار البحث في كيبورد الموبايل) ينهي البحث فورًا ويقفل الكيبورد */
+    $('q').addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' || e.keyCode === 13) {
+        e.preventDefault();
+        clearTimeout(t);
+        state.query = e.target.value;
+        applyFilter();
+        if (state.shown.length && state.engine) state.engine.fitAll(state.shown);
+        e.target.blur();
+        openListOnMobile();
+      }
+    });
+    /* على الموبايل: نص أقصر داخل البحث */
+    if (window.innerWidth <= 880 && $('q')) {
+      $('q').placeholder = 'ابحث بالاسم أو العنوان أو الرقم…';
+    }
+    var qBtn = $('qGo');
+    if (qBtn) {
+      qBtn.addEventListener('click', function () {
+        clearTimeout(t);
+        state.query = $('q').value;
+        applyFilter();
+        if (state.shown.length && state.engine) state.engine.fitAll(state.shown);
+        $('q').blur();
+        openListOnMobile();
+      });
+    }
     $('zones').addEventListener('click', function (e) {
       var chip = e.target.closest('.chip');
       if (!chip) return;
@@ -4949,8 +4983,8 @@
     if ($('btnFold')) {
       $('btnFold').onclick = function () {
         var app = $('app');
-        var folded = app.classList.toggle('fold-tools');
-        $('btnFold').textContent = folded ? '⌄ الأدوات' : '⌃ الأدوات';
+        var open = app.classList.toggle('tools-open');
+        $('btnFold').textContent = open ? '✕ إغلاق' : '⋯ الأدوات';
       };
     }
     $('btnList').onclick = function () { $('side').classList.toggle('open'); };
@@ -5368,7 +5402,7 @@
       buildGradeChips: buildGradeChips, syncGradeChips: syncGradeChips,
       spreadDuplicates: spreadDuplicates, GEOCODE: GEOCODE, syncRoleUI: syncRoleUI,
       realCoord: realCoord, pickLocation: pickLocation,
-      isLockedGrade: isLockedGrade, gradeLabel: gradeLabel,
+      isLockedGrade: isLockedGrade, gradeLabel: gradeLabel, openListOnMobile: openListOnMobile,
       gradeJsonFor: gradeJsonFor, importGradeJson: importGradeJson,
       pickLocation: pickLocation,
       RECT: RECT, selectInBounds: selectInBounds, toggleRectMode: toggleRectMode,
