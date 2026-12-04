@@ -2099,7 +2099,7 @@
     state.customZone = name;
     stopSelect();
     refreshRegionUi();
-    showBanner((mode === 'move' ? '↔ اتنقل ' : '➕ اتضاف ') + digit(ids.length) +
+    showBanner((mode === 'move' ? '↔ تم نقل ' : '➕ تمت إضافة ') + digit(ids.length) +
       ' طالب لمنطقة <b>' + esc(name) + '</b> (' + digit(regionCount(name)) + ' طالب).');
     setTimeout(function () { showBanner(null); }, 4500);
   }
@@ -2121,7 +2121,7 @@
       state.customZone = tgt.name;
       stopSelect();
       refreshRegionUi();
-      showBanner((tgt.mode === 'move' ? '↔ اتنقل ' : '➕ اتضاف ') + digit(ids.length) +
+      showBanner((tgt.mode === 'move' ? '↔ تم نقل ' : '➕ تمت إضافة ') + digit(ids.length) +
         ' طالب لمنطقة <b>' + esc(tgt.name) + '</b> (' + digit(regionCount(tgt.name)) + ' طالب).');
       setTimeout(function () { showBanner(null); }, 4500);
       return;
@@ -2962,7 +2962,7 @@
         $('admMsg').textContent = '… بضيف';
         API.get(q, 20000).then(function (res) {
           if (res && res.ok) {
-            $('admMsg').innerHTML = '✅ اتضاف: <b>' + esc(res.email) + '</b> — ' + esc(gradeLabel(res.grade));
+            $('admMsg').innerHTML = '✅ تمت الإضافة: <b>' + esc(res.email) + '</b> — ' + esc(gradeLabel(res.grade));
             $('admEmail').value = ''; $('admName').value = ''; $('admPass').value = '';
             refresh();
           } else {
@@ -4690,72 +4690,212 @@
   }
 
   function tourModal() {
-    var rev = state.records.filter(function (r) { return r.reviewed; }).length;
+    var recs = state.records.slice();
     var counts = {};
-    state.records.forEach(function (r) { counts[r.zone] = (counts[r.zone] || 0) + 1; });
-    var zones = ZONES.filter(function (z) { return counts[z.key]; })
-      .sort(function (a, b) { return counts[b.key] - counts[a.key]; });
-    var opts = '<option value="">كل المناطق (' + digit(state.records.length) + ' عنوان)</option>';
-    zones.forEach(function (z) {
-      opts += '<option value="' + esc(z.key) + '"' + (state.filterZone === z.key ? ' selected' : '') + '>' +
-        esc(z.key) + ' (' + digit(counts[z.key]) + ')</option>';
+    recs.forEach(function (r) { counts[r.zone] = (counts[r.zone] || 0) + 1; });
+    var zoneKeys = Object.keys(counts).sort(function (a, b) { return counts[b] - counts[a]; });
+    var opts = '<option value="">كل المناطق (' + digit(recs.length) + ' طالب)</option>';
+    zoneKeys.forEach(function (z) {
+      opts += '<option value="' + esc(z) + '">' + esc(z) + ' (' + digit(counts[z]) + ')</option>';
     });
+
     var body =
-      '<div class="stat">' +
-        '<div><b>' + digit(state.shown.length) + '</b>محطة في المعروض</div>' +
-        '<div><b>' + digit(rev) + '</b>موقع معتمد بالمراجعة</div>' +
-        '<div><b>' + digit(Object.keys(TOUR.done).length) + '</b>تمت زيارتها قبل هكذا</div>' +
-      '</div>' +
-      '<div class="field"><label>١) المنطقة التي هتزورها</label>' +
-        '<select id="tzone">' + opts + '</select>' +
-        '<div class="hint">تتكوّن الرحلة من عناوين هذه المنطقة فقط (بالأثر نفسه الذي تُحدثه الشرائح أعلاه).</div></div>' +
-      '<div class="field"><label>٢) اتجاه الترتيب</label>' +
-        '<label style="display:flex;gap:8px;align-items:center;font-size:13px;margin-bottom:5px">' +
-        '<input type="radio" name="torder" value="far" checked> من الأبعد إلى الأقرب (تبدأ بأطول مسافة وتقرّب)</label>' +
-        '<label style="display:flex;gap:8px;align-items:center;font-size:13px;margin-bottom:5px">' +
-        '<input type="radio" name="torder" value="near"> من الأقرب إلى الأبعد</label>' +
-        '<label style="display:flex;gap:8px;align-items:center;font-size:13px">' +
-        '<input type="radio" name="torder" value="path"> مسار متتابع (كل محطة أقرب للمحطة السابقة)</label>' +
-      '</div>' +
-      '<div class="field"><label>٣) المحطات</label>' +
-        '<label style="display:flex;gap:8px;align-items:center;font-size:13px;margin-bottom:5px">' +
-        '<input type="radio" name="tscope" value="shown" checked> كل عناوين المنطقة</label>' +
-        '<label style="display:flex;gap:8px;align-items:center;font-size:13px">' +
-        '<input type="radio" name="tscope" value="reviewed"> المواقع المعتمدة بالمراجعة فقط (' + digit(rev) + ')</label>' +
-      '</div>' +
-      '<div class="hint" style="font-size:12px;color:#5f6b80;line-height:1.7">' +
-        'بعد ما تبدأ: <b>اسحب المحطة</b> (أو استخدم ⬆ ⬇) لإعادة الترتيب، و<b>إزالة علامة ✓</b> عند أي طالب لن تزوره فيتستبعد من المسار. ' +
-        'المسار بيترسم <b>مشيًا على الخريطة</b>: من خرائط Google لو المفتاح متفعل عليه Directions API، ' +
-        'وإلا مسار مشي من OpenStreetMap. ' +
-        'البداية <b>دايمًا من ⛪ الكنيسة</b> (' + CHURCH.lat.toFixed(5) + ', ' + CHURCH.lng.toFixed(5) + '). ' +
-        'وفي وسط الرحلة فيه لينك <b>«افتح في خرائط Google»</b> تشوف المسار كما هو في جوجل، أو تنسخه وتبعته للموبايل.</div>';
+      '<div class="tour2">' +
+        '<div class="pane">' +
+          '<h4>١) اختار الطلبة <span class="n" id="t2poolN">0</span></h4>' +
+          '<select id="t2zone">' + opts + '</select>' +
+          '<input type="text" id="t2find" placeholder="ابحث بالاسم أو العنوان…" />' +
+          '<div class="t2list" id="t2students"></div>' +
+          '<div class="t2foot">' +
+            '<button class="btn primary" id="t2add">أضف المحدد</button>' +
+            '<button class="btn" id="t2addAll">أضف كل المعروض</button>' +
+          '</div>' +
+          '<div class="hint">اضغط على اسم الطالب لتحديده (يمكن تحديد أكثر من طالب) ثم «أضف المحدد». ' +
+          'اختيار منطقة يقلّل القائمة على طلاب هذه المنطقة فقط.</div>' +
+        '</div>' +
+        '<div class="pane">' +
+          '<h4>٢) ترتيب الرحلة <span class="n" id="t2jn">0</span></h4>' +
+          '<ol class="t2journey" id="t2journey"></ol>' +
+          '<div class="t2foot">' +
+            '<button class="btn" id="t2auto">↕ ترتيب تلقائي (الأقرب أولًا)</button>' +
+            '<button class="btn ghost" id="t2clear">🗑️ تفريغ</button>' +
+          '</div>' +
+          '<div class="hint">رتّب الطلاب بالأسهم ⬆ ⬇ حتى يصبح الترتيب مطابقًا لترتيب السير، ' +
+          'وسيُحسب المسار <b>سيرًا على الأقدام</b> بهذا الترتيب بدايةً من ⛪ الكنيسة.</div>' +
+        '</div>' +
+      '</div>';
     var foot =
       '<button class="btn" id="tourGo">🚶 ابدأ الرحلة</button>' +
       '<button class="btn ghost" id="tourClose">إغلاق</button>';
     openModal('🚶 بناء رحلة زيارات', body, foot);
-    $('tourGo').onclick = function () {
-      var zoneEl = $('tzone');
-      var scopeEl = document.querySelector('input[name="tscope"]:checked');
-      var orderEl = document.querySelector('input[name="torder"]:checked');
-      var scope = scopeEl ? scopeEl.value : 'shown';
-      var wantZone = zoneEl ? (zoneEl.value || null) : state.filterZone;
-      if (wantZone !== state.filterZone) {
-        state.filterZone = wantZone;
-        syncZoneChips();
-        applyFilter();
-      }
-      if (scope === 'reviewed' && !state.records.filter(function (r) { return r.reviewed; }).length) {
-        alert('لا يوجد مواقع معتمدة بالمراجعة بعد — اعتمد عناوين الأول أو اختر «كل عناوين المنطقة».');
+    var sheetEl = document.querySelector('#modal .sheet');
+    if (sheetEl) sheetEl.classList.add('wide');
+
+    var picked = {};                 /* ids المحددة على الشمال */
+    var journey = [];                /* ids بترتيب الرحلة */
+
+    function recById(id) {
+      for (var i = 0; i < recs.length; i++) if (recs[i].id === id) return recs[i];
+      return null;
+    }
+
+    function pool() {
+      var z = $('t2zone') ? $('t2zone').value : '';
+      var q = norm($('t2find') ? $('t2find').value : '');
+      return recs.filter(function (r) {
+        if (journey.indexOf(r.id) >= 0) return false;
+        if (z && r.zone !== z) return false;
+        if (!q) return true;
+        return norm(r.name + ' ' + r.address + ' ' + r.zone + ' ' + r.phone).indexOf(q) >= 0;
+      });
+    }
+
+    function drawPool() {
+      var list = pool();
+      var box = $('t2students');
+      if (!box) return;
+      $('t2poolN').textContent = digit(list.length);
+      if (!list.length) {
+        box.innerHTML = '<div class="hint" style="padding:10px">لا يوجد طلاب مطابقون — غيّر المنطقة أو عبارة البحث.</div>';
         return;
       }
-      if (!state.shown.length) {
-        alert('المنطقة هذه مفهاش عناوين معروضة. اختر منطقة تانية.');
+      box.innerHTML = list.map(function (r) {
+        return '<div class="t2row' + (picked[r.id] ? ' sel' : '') + '" data-id="' + r.id + '">' +
+          '<input type="checkbox" class="selchk"' + (picked[r.id] ? ' checked' : '') + ' tabindex="-1" />' +
+          '<span class="no" style="background:' + r.color + '">' + digit(r.no) + '</span>' +
+          '<span class="nm" title="' + esc(r.name) + '">' + esc(r.name) + '</span>' +
+          '<span class="ad" title="' + esc(r.address) + '">' + esc(r.address) + '</span></div>';
+      }).join('');
+    }
+
+    function drawJourney() {
+      var ol = $('t2journey');
+      if (!ol) return;
+      $('t2jn').textContent = digit(journey.length);
+      if (!journey.length) {
+        ol.innerHTML = '<li class="hint" style="padding:12px;justify-content:center">' +
+          'القائمة فارغة — أضف طلابًا من الجانب الأيسر.</li>';
         return;
       }
-      TOUR.begin(orderEl ? orderEl.value : 'far', scope);
+      ol.innerHTML = journey.map(function (id, i) {
+        var r = recById(id);
+        if (!r) return '';
+        return '<li data-id="' + id + '">' +
+          '<span class="idx">' + digit(i + 1) + '</span>' +
+          '<span class="nm" title="' + esc(r.name) + '">' + esc(r.name) +
+            ' <span style="color:var(--muted);font-weight:400">· ' + esc(r.zone) + '</span></span>' +
+          '<button data-mv="up" title="لأعلى">▲</button>' +
+          '<button data-mv="down" title="لأسفل">▼</button>' +
+          '<button data-mv="del" title="إزالة">✕</button></li>';
+      }).join('');
+    }
+
+    function refresh() { drawPool(); drawJourney(); }
+
+    if ($('t2zone')) $('t2zone').onchange = refresh;
+    if ($('t2find')) {
+      var t2t;
+      $('t2find').addEventListener('input', function () {
+        clearTimeout(t2t); t2t = setTimeout(drawPool, 120);
+      });
+    }
+    if ($('t2students')) {
+      $('t2students').addEventListener('click', function (e) {
+        var row = e.target.closest('.t2row');
+        if (!row) return;
+        var id = Number(row.dataset.id);
+        picked[id] = !picked[id];
+        row.classList.toggle('sel', !!picked[id]);
+        var cb = row.querySelector('input');
+        if (cb) cb.checked = !!picked[id];
+      });
+    }
+    $('t2add').onclick = function () {
+      var n = 0;
+      Object.keys(picked).forEach(function (k) {
+        var id = Number(k);
+        if (picked[k] && journey.indexOf(id) < 0) { journey.push(id); n++; }
+      });
+      picked = {};
+      if (!n) alert('لم يتم تحديد أي طالب — اضغط على اسم الطالب أولًا.');
+      refresh();
+      if (n) showBanner('➕ تمت إضافة ' + digit(n) + ' إلى الرحلة');
     };
-    $('tourClose').onclick = closeModal;
+    $('t2addAll').onclick = function () {
+      var list = pool(), n = 0;
+      list.forEach(function (r) { if (journey.indexOf(r.id) < 0) { journey.push(r.id); n++; } });
+      picked = {};
+      refresh();
+      if (n) showBanner('➕ تمت إضافة ' + digit(n) + ' إلى الرحلة');
+    };
+    $('t2auto').onclick = function () {
+      if (journey.length < 2) return;
+      var prev = CHURCH, rest = journey.slice(), out = [];
+      while (rest.length) {
+        var bi = 0, bd = Infinity;
+        rest.forEach(function (id, i) {
+          var r = recById(id);
+          var d = haversine(prev, r);
+          if (d < bd) { bd = d; bi = i; }
+        });
+        var pickId = rest.splice(bi, 1)[0];
+        out.push(pickId);
+        prev = recById(pickId) || prev;
+      }
+      journey = out;
+      drawJourney();
+      showBanner('↕ تم ترتيب الرحلة من الأقرب إلى الأبعد بدايةً من الكنيسة');
+    };
+    $('t2clear').onclick = function () { journey = []; picked = {}; refresh(); };
+    $('t2journey').addEventListener('click', function (e) {
+      var b = e.target.closest('button[data-mv]');
+      if (!b) return;
+      var li = b.closest('li');
+      var id = Number(li.dataset.id);
+      var i = journey.indexOf(id);
+      var mv = b.dataset.mv;
+      if (mv === 'del') journey.splice(i, 1);
+      else if (mv === 'up' && i > 0) { journey.splice(i, 1); journey.splice(i - 1, 0, id); }
+      else if (mv === 'down' && i < journey.length - 1) { journey.splice(i, 1); journey.splice(i + 1, 0, id); }
+      refresh();
+    });
+
+    $('tourGo').onclick = function () {
+      if (!journey.length) {
+        alert('الرحلة فارغة — أضف طالبًا واحدًا على الأقل من الجانب الأيسر.');
+        return;
+      }
+      if (sheetEl) sheetEl.classList.remove('wide');
+      TOUR.beginWith(journey.slice());
+    };
+    $('tourClose').onclick = function () {
+      if (sheetEl) sheetEl.classList.remove('wide');
+      closeModal();
+    };
+
+    refresh();
   }
+
+  /* بدء رحلة بترتيب يدوي جاهز (من بانِي الرحلة) */
+  TOUR.beginWith = function (ids) {
+    this.begin('manual', 'shown');
+    var recs = [];
+    ids.forEach(function (id) {
+      var r = recordById(id);
+      if (r) recs.push(r);
+    });
+    if (!recs.length) return;
+    this.manual = ids.slice();
+    this.order = 'manual';
+    this.stops = this.seq(this.startPt || CHURCH, recs);
+    this.cur = 0;
+    this.route = null;
+    this.routeOk = '';
+    this.routeFail = '';
+    this.render();
+    this.go(0, true);
+    syncHud();
+  };
 
   var PANELS = {
     zones: { btn: 'btnZonesPanel', box: 'panelZones', cnt: 'cntZones' },
