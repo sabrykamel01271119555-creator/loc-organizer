@@ -4102,6 +4102,61 @@
   /* ------------------------------------------------------------------ */
   /* 11.e) الرحلة (tour): ترتيب المحطات من موقعك الحالي ودليل على الخريطة */
   /* ------------------------------------------------------------------ */
+  /* ------------------------------------------------------------------ */
+  /* رابط رحلة كاملة على خرائط Google (مشيًا) من ⛪ الكنيسة              */
+  /* خرائط Google بتقبل لحد ٩ محطات وسطية في الرابط، فبنقسّم الرحلة     */
+  /* مراحل متتالية، كل مرحلة تبدأ من آخر نقطة في اللي قبلها.            */
+  /* ------------------------------------------------------------------ */
+  function gmapsLegUrl(points, mode) {
+    if (!points || points.length < 2) return '';
+    function q(p) { return Number(p.lat).toFixed(6) + ',' + Number(p.lng).toFixed(6); }
+    var body = points.map(q);
+    var origin = body[0], dest = body[body.length - 1];
+    var mid = body.slice(1, -1);
+    var u = 'https://www.google.com/maps/dir/?api=1' +
+      '&travelmode=' + (mode || 'walking') +
+      '&origin=' + origin + '&destination=' + dest;
+    if (mid.length) u += '&waypoints=' + mid.join('|');
+    return u;
+  }
+
+  function gmapsJourneyLegs(points, maxPoints) {
+    var max = maxPoints || 11;         /* الكنيسة + ٩ محطات + المحطة الأخيرة */
+    var legs = [], i = 0;
+    while (i < points.length - 1) {
+      var slice = points.slice(i, i + max);
+      if (slice.length < 2) break;
+      legs.push(slice);
+      if (slice.length < max) break;
+      i += max - 1;                    /* نبدأ المرحلة الجديدة من آخر نقطة */
+    }
+    return legs;
+  }
+
+  function copyText(txt) {
+    function fallback() {
+      try {
+        var ta = document.createElement('textarea');
+        ta.value = txt;
+        ta.style.position = 'fixed';
+        ta.style.top = '-1000px';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.focus(); ta.select();
+        var ok = document.execCommand('copy');
+        document.body.removeChild(ta);
+        return ok;
+      } catch (e) { return false; }
+    }
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        return navigator.clipboard.writeText(txt).then(function () { return true; },
+          function () { return fallback(); });
+      }
+    } catch (e) {}
+    return Promise.resolve(fallback());
+  }
+
   function haversine(a, b) {
     var R = 6371000, toR = Math.PI / 180;
     var dLat = (b.lat - a.lat) * toR, dLng = (b.lng - a.lng) * toR;
@@ -4716,6 +4771,7 @@
         '<div class="pane">' +
           '<h4>٢) ترتيب الرحلة <span class="n" id="t2jn">0</span></h4>' +
           '<ol class="t2journey" id="t2journey"></ol>' +
+          '<div class="t2links" id="t2links"></div>' +
           '<div class="t2foot">' +
             '<button class="btn" id="t2auto">↕ ترتيب تلقائي (الأقرب أولًا)</button>' +
             '<button class="btn ghost" id="t2clear">🗑️ تفريغ</button>' +
@@ -4726,6 +4782,7 @@
       '</div>';
     var foot =
       '<button class="btn" id="tourGo">🚶 ابدأ الرحلة</button>' +
+      '<button class="btn ghost" id="tourLink">🗺️ توليد رابط الرحلة</button>' +
       '<button class="btn ghost" id="tourClose">إغلاق</button>';
     openModal('🚶 بناء رحلة زيارات', body, foot);
     var sheetEl = document.querySelector('#modal .sheet');
@@ -4846,7 +4903,68 @@
       drawJourney();
       showBanner('↕ تم ترتيب الرحلة من الأقرب إلى الأبعد بدايةً من الكنيسة');
     };
-    $('t2clear').onclick = function () { journey = []; picked = {}; refresh(); };
+    $('t2clear').onclick = function () {
+      journey = []; picked = {};
+      $('t2links').innerHTML = '';
+      var sb = document.querySelector('#modal .sheet');
+      if (sb) sb.classList.remove('haslinks');
+      refresh();
+    };
+
+    /* ---- توليد رابط رحلة كاملة لخرائط Google ---- */
+    function drawLinks() {
+      var box = $('t2links');
+      if (!box) return;
+      if (!journey.length) {
+        box.innerHTML = '<div class="hint">أضف طلبة أولًا لتوليد رابط الرحلة.</div>';
+        return;
+      }
+      var pts = [CHURCH].concat(journey.map(recById).filter(Boolean));
+      var legs = gmapsJourneyLegs(pts, 11);
+      var total = 0;
+      for (var i = 1; i < pts.length; i++) total += haversine(pts[i - 1], pts[i]);
+      var html = '<div class="lnkhead">🗺️ رحلة في خرائط Google · ' + digit(pts.length) + ' نقطة · ' +
+        fmtDist(Math.round(total)) + ' تقريبًا</div>';
+      if (legs.length > 1) {
+        html += '<div class="hint">الرحلة طويلة، فخرائط Google بتقبل ٩ محطات في الرابط — ' +
+          'اتقسمت لـ ' + digit(legs.length) + ' مراحل متتالية (كل مرحلة تبدأ من آخر نقطة قبلها).</div>';
+      }
+      var all = [];
+      legs.forEach(function (leg, i) {
+        var url = gmapsLegUrl(leg, 'walking');
+        all.push(url);
+        html += '<div class="lnkrow">' +
+          '<div class="lnkname">المرحلة ' + digit(i + 1) + ' · ' + digit(leg.length) + ' نقطة</div>' +
+          '<a class="btn ghost sm" href="' + esc(url) + '" target="_blank" rel="noopener">فتح</a>' +
+          '<button class="btn ghost sm" data-copy="' + i + '">نسخ</button>' +
+          '</div>';
+      });
+      if (legs.length > 1) {
+        html += '<div class="lnkrow"><div class="lnkname">كل المراحل مع بعض</div>' +
+          '<button class="btn sm" data-copy="all">نسخ كل الروابط</button></div>';
+      }
+      box.innerHTML = html;
+      box._urls = all;
+      var sheetBox = document.querySelector('#modal .sheet');
+      if (sheetBox) sheetBox.classList.add('haslinks');
+      box.querySelectorAll('button[data-copy]').forEach(function (b) {
+        b.onclick = function () {
+          var key = b.getAttribute('data-copy');
+          var txt = key === 'all'
+            ? all.map(function (u, k) { return 'المرحلة ' + (k + 1) + ': ' + u; }).join('\n')
+            : all[Number(key)];
+          copyText(txt).then(function (ok) {
+            showBanner(ok ? '📋 تم نسخ رابط الرحلة — افتحه في خرائط Google'
+                          : '⚠️ تعذّر النسخ تلقائيًا — افتح الرابط وانسخه من شريط العنوان');
+          });
+        };
+      });
+    }
+    $('tourLink').onclick = function () {
+      if (!journey.length) { alert('الرحلة فارغة — أضف طالبًا واحدًا على الأقل قبل توليد الرابط.'); return; }
+      drawLinks();
+      $('t2links').scrollIntoView({ block: 'nearest' });
+    };
     $('t2journey').addEventListener('click', function (e) {
       var b = e.target.closest('button[data-mv]');
       if (!b) return;
