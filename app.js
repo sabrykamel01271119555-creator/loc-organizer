@@ -134,7 +134,7 @@
         var dx = 0, dy = 0;
         if (n > 1) {
           var ang = (gi / n) * Math.PI * 2 - Math.PI / 2;
-          var rad = 35 + n * 11;
+          var rad = 60 + 55 * Math.sqrt(n);
           dx = Math.cos(ang) * rad;
           dy = Math.sin(ang) * rad;
         }
@@ -142,8 +142,9 @@
         members.forEach(function (p, mi) {
           var ox = 0, oy = 0;
           if (members.length > 1) {
-            var a2 = (mi / members.length) * Math.PI * 2;
-            var r2 = 7 + members.length * 2.0;
+            /* حلزوني بيكبر مع العدد: ١٨ طالب على نفس العنوان بيتوزّعوا على ~٢٥٠ متر */
+            var a2 = mi * 2.399963;                       /* الزاوية الذهبية */
+            var r2 = 22 * Math.sqrt(mi + 1);
             ox = Math.cos(a2) * r2;
             oy = Math.sin(a2) * r2;
           }
@@ -168,7 +169,7 @@
     status: '',
     query: '',
     sort: 'no',
-    cluster: false,
+    cluster: true,
     visitFilter: '',
     panel: '',
     filterGrade: null,
@@ -237,7 +238,7 @@
   /*      كل تعديل (إحداثيات / اعتماد / ملاحظة) بيتسجل هنا، وبيتحفظ في     */
   /*      المتصفح دايمًا + في الملف locations.json لما التطبيق يعمل على    */
   /*      السيرفر المحلي (node serve.js).                                  */
-  window.LOCORG_BUILD = '2026-12-03.8';
+  window.LOCORG_BUILD = '2026-12-03.9';
 
   /* ------------------------------------------------------------------ */
   function nowISO() { return new Date().toISOString(); }
@@ -636,13 +637,30 @@
       if (r.inherited || r.locSource === 'manual') return;
       var i = spreadIdx[k] = (spreadIdx[k] == null ? -1 : spreadIdx[k]) + 1;
       var ang = (i / posCount[k]) * Math.PI * 2 - Math.PI / 2;
-      var rad = 15 + 30 * Math.sqrt(posCount[k]);   /* ٨٨ سجل → ~٣٠٠م = ~٧٠بكسل عند تكبير ١٥ */
+      var rad = 20 + 45 * Math.sqrt(posCount[k]);   /* ٨٨ سجل → ~٤٤٠م ≈ ٩٠بكسل عند تكبير ١٥ */
       var sh = shift(r.lat, r.lng, Math.cos(ang) * rad, Math.sin(ang) * rad);
       r.lat = sh.lat; r.lng = sh.lng; r.approxPos = true; r.fixed = false;
       if (r.grade == null) r.grade = 0;
       moved++;
     });
     return moved;
+  }
+
+  /** الدبابيس المزدحمة تبقى أصغر شوية عشان الأرقام تبان (بدون ما يتغطى بعضها كليًا) */
+  function markDense(records) {
+    var R = 130;                                   /* متر */
+    (records || []).forEach(function (a) { a.tight = false; });
+    for (var i = 0; i < records.length; i++) {
+      var ai = records[i], near = 0;
+      for (var j = 0; j < records.length; j++) {
+        if (i === j) continue;
+        var b = records[j];
+        var dy = (ai.lat - b.lat) * 111320;
+        var dx = (ai.lng - b.lng) * 111320 * Math.cos(ai.lat * Math.PI / 180);
+        if (dx * dx + dy * dy <= R * R) { near++; if (near > 6) break; }
+      }
+      ai.tight = near > 6;
+    }
   }
 
   function buildRecords() {
@@ -681,6 +699,7 @@
       };
     });
     spreadDuplicates(state.records);
+    markDense(state.records);
 
     var vIdx = VISITS.index();
     state.records.forEach(function (r, i) {
@@ -930,7 +949,8 @@
         var r = g.items[0];
         var icon = L.divIcon({
           className: 'pinwrap', iconSize: [28, 30], iconAnchor: [14, 28], popupAnchor: [0, -26],
-          html: '<div class="pin" style="background:' + r.color + '">' + '<span>' + r.no + '</span></div>'
+          html: '<div class="pin' + (r.tight ? ' tight' : '') + '" style="background:' + r.color +
+                '"><span>' + r.no + '</span></div>'
         });
         var m = L.marker([r.lat, r.lng], { icon: icon, draggable: true, title: r.name, riseOnHover: true });
         m.addTo(self.layer);
@@ -1361,6 +1381,17 @@
     syncGradeChips();
   }
 
+  /** تلميح مرة واحدة لو الدبابيس متكدسة والتجميع مقفول */
+  function denseHint() {
+    if (state.cluster) { state.denseHinted = false; return; }
+    var dense = (state.shown || []).filter(function (r) { return r.tight; }).length;
+    if (dense < 8 || state.denseHinted) return;
+    state.denseHinted = true;
+    showBanner('📌 فيه ' + digit(dense) + ' طالب متكدسين في نفس المنطقة — اضغط «📌 تجميع» ' +
+               'تشوفهم دوائر بعددهم، أو قرّب الخريطة عليهم.');
+    setTimeout(function () { showBanner(null); }, 9000);
+  }
+
   function syncGradeChips() {
     var sel = $('gradeSel');
     if (sel) sel.value = state.filterGrade == null ? '' : String(state.filterGrade);
@@ -1407,6 +1438,7 @@
     syncFooter();
     syncGradeChips();
     nameDiag();
+    denseHint();
   }
 
   /* تشخيص ظاهر لو الأسماء وصلت فاضية: يقوله بالحرف إيه اللي وصل من الشيت */
