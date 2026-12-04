@@ -4773,6 +4773,7 @@
           '<ol class="t2journey" id="t2journey"></ol>' +
           '<div class="t2links" id="t2links"></div>' +
           '<div class="t2foot">' +
+            '<button class="btn primary" id="t2gen">🗺️ توليد رابط الرحلة</button>' +
             '<button class="btn" id="t2auto">↕ ترتيب تلقائي (الأقرب أولًا)</button>' +
             '<button class="btn ghost" id="t2clear">🗑️ تفريغ</button>' +
           '</div>' +
@@ -4937,7 +4938,8 @@
           '<div class="lnkname">المرحلة ' + digit(i + 1) + ' · ' + digit(leg.length) + ' نقطة</div>' +
           '<a class="btn ghost sm" href="' + esc(url) + '" target="_blank" rel="noopener">فتح</a>' +
           '<button class="btn ghost sm" data-copy="' + i + '">نسخ</button>' +
-          '</div>';
+          '</div>' +
+          '<input class="lnkurl" readonly value="' + esc(url) + '" onclick="this.select()" />';
       });
       if (legs.length > 1) {
         html += '<div class="lnkrow"><div class="lnkname">كل المراحل مع بعض</div>' +
@@ -4960,11 +4962,12 @@
         };
       });
     }
-    $('tourLink').onclick = function () {
+    $('t2gen').onclick = function () {
       if (!journey.length) { alert('الرحلة فارغة — أضف طالبًا واحدًا على الأقل قبل توليد الرابط.'); return; }
       drawLinks();
       $('t2links').scrollIntoView({ block: 'nearest' });
     };
+    $('tourLink').onclick = $('t2gen').onclick;
     $('t2journey').addEventListener('click', function (e) {
       var b = e.target.closest('button[data-mv]');
       if (!b) return;
