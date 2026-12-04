@@ -339,5 +339,20 @@ setTimeout(function () {
   } catch (e) {}
 }, 700);
 </script>
+<script>
+/* تنبيه لو الجلسة انتهت أو التوكن اتلغى */
+try {
+  if (location.search.indexOf('expired=1') >= 0) {
+    var n = document.createElement('div');
+    n.id = 'expiredNote';
+    n.style.cssText = 'position:fixed;inset-block-start:8px;inset-inline:8px;margin:auto;max-width:520px;' +
+      'background:#fff4e6;color:#8a4b00;border:1px solid #f0c08a;border-radius:10px;padding:8px 12px;' +
+      'font-size:12.5px;z-index:9999;text-align:center';
+    n.textContent = 'انتهت الجلسة — سجّل الدخول من جديد.';
+    document.body.appendChild(n);
+    setTimeout(function () { n.remove(); }, 9000);
+  }
+} catch (e) {}
+</script>
 </body>
 </html>

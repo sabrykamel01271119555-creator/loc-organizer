@@ -237,7 +237,7 @@
   /*      كل تعديل (إحداثيات / اعتماد / ملاحظة) بيتسجل هنا، وبيتحفظ في     */
   /*      المتصفح دايمًا + في الملف locations.json لما التطبيق يعمل على    */
   /*      السيرفر المحلي (node serve.js).                                  */
-  window.LOCORG_BUILD = '2026-12-03.7';
+  window.LOCORG_BUILD = '2026-12-03.8';
 
   /* ------------------------------------------------------------------ */
   function nowISO() { return new Date().toISOString(); }
@@ -343,15 +343,37 @@
         xlsTrust: String(p.xlsTrust || ''), fromSheet: true
       };
     },
+    lastError: '',
     load: function () {
       var acc = API.account();
-      if (!API.enabled() || !acc.token) return Promise.resolve(false);
-      return API.get({ action: 'people', token: acc.token }, 20000).then(function (res) {
-        if (!res || !res.ok || !(res.people || []).length) return false;
-        window.PEOPLE = res.people.map(PEOPLE_SRC.normalize);
-        PEOPLE_SRC.fromSheet = true;
-        return true;
-      }).catch(function () { return false; });
+      if (!API.enabled()) { PEOPLE_SRC.lastError = 'رابط الشيت غير مضبوط في config.js'; return Promise.resolve(false); }
+      if (!acc.token) { PEOPLE_SRC.lastError = 'لا يوجد توكن — سجّل الدخول من جديد'; return Promise.resolve(false); }
+
+      function attempt(left) {
+        return API.get({ action: 'people', token: acc.token }, 25000).then(function (res) {
+          if (res && res.ok && (res.people || []).length) {
+            window.PEOPLE = res.people.map(PEOPLE_SRC.normalize);
+            PEOPLE_SRC.fromSheet = true;
+            return true;
+          }
+          var err = String((res && res.error) || '');
+          if (/unauthorized|غير مصرّح|expired|جلسة/i.test(err)) {
+            PEOPLE_SRC.lastError = 'انتهت الجلسة — سجّل الدخول من جديد';
+            try { if (window.LOCORG_AUTH) window.LOCORG_AUTH.clear(); } catch (e) {}
+            setTimeout(function () { location.replace('login.html?expired=1'); }, 1400);
+            return false;
+          }
+          PEOPLE_SRC.lastError = err || 'رد فارغ من الشيت (people=0)';
+          if (left > 1) return new Promise(function (r) { setTimeout(r, 900); }).then(function () { return attempt(left - 1); });
+          return false;
+        }).catch(function (e) {
+          PEOPLE_SRC.lastError = String((e && e.message) || e || 'فشل الاتصال بالشيت');
+          if (left > 1) return new Promise(function (r) { setTimeout(r, 900); }).then(function () { return attempt(left - 1); });
+          return false;
+        });
+      }
+      PEOPLE_SRC.lastError = '';
+      return attempt(2);
     }
   };
 
@@ -5262,7 +5284,8 @@
     if (API.enabled() && window.LOCORG_AUTH && window.LOCORG_AUTH.token()) {
       PEOPLE_SRC.load().then(function (got) {
         if (!got) {
-          showBanner('⚠️ الشيت أعِد صفر طالب — ارفع ملف صف من ⚙️ الإعدادات أو نفّذ importPeopleFromJson.');
+          showBanner('⚠️ الشيت رجّع صفر طالب — ' + esc(PEOPLE_SRC.lastError || '') +
+            ' · جرّب: ⚙️ ← 🔌 اختبار الاتصال');
           return;
         }
         showBanner(null);
