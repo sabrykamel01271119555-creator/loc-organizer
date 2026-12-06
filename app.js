@@ -4770,15 +4770,21 @@
         '</div>' +
         '<div class="pane">' +
           '<h4>٢) ترتيب الرحلة <span class="n" id="t2jn">0</span></h4>' +
+          '<div class="t2modes" id="t2modes">' +
+            '<button type="button" data-mode="near">من الأقرب إلى الأبعد</button>' +
+            '<button type="button" data-mode="far">من الأبعد إلى الأقرب</button>' +
+            '<button type="button" data-mode="manual">ترتيب يدوي</button>' +
+          '</div>' +
+          '<div class="t2map" id="t2map"></div>' +
+          '<div class="t2sum" id="t2sum"></div>' +
           '<ol class="t2journey" id="t2journey"></ol>' +
           '<div class="t2links" id="t2links"></div>' +
           '<div class="t2foot">' +
             '<button class="btn primary" id="t2gen">🗺️ توليد رابط الرحلة</button>' +
-            '<button class="btn" id="t2auto">↕ ترتيب تلقائي (الأقرب أولًا)</button>' +
-            '<button class="btn ghost" id="t2clear">🗑️ تفريغ</button>' +
+            '<button class="btn" id="t2clear">🗑️ تفريغ</button>' +
           '</div>' +
-          '<div class="hint">رتّب الطلاب بالأسهم ⬆ ⬇ حتى يصبح الترتيب مطابقًا لترتيب السير، ' +
-          'وسيُحسب المسار <b>سيرًا على الأقدام</b> بهذا الترتيب بدايةً من ⛪ الكنيسة.</div>' +
+          '<div class="hint">اختر «من الأقرب» أو «من الأبعد» فيترتّب المسار تلقائيًا من ⛪ الكنيسة، ' +
+          'أو «ترتيب يدوي» ثم استخدم ▲ ▼ لضبط السير بنفسك. المسار يظهر فوق بالخط والنقاط المرقّمة.</div>' +
         '</div>' +
       '</div>';
     var foot =
@@ -4791,6 +4797,8 @@
 
     var picked = {};                 /* ids المحددة على الشمال */
     var journey = [];                /* ids بترتيب الرحلة */
+    var mode = 'near';               /* near | far | manual */
+    var mini = null, miniLayer = null;
 
     function recById(id) {
       for (var i = 0; i < recs.length; i++) if (recs[i].id === id) return recs[i];
@@ -4848,7 +4856,79 @@
       }).join('');
     }
 
-    function refresh() { drawPool(); drawJourney(); }
+    /* ---- خريطة صغيرة جوه النافذة: المسار والنقاط المرقّمة ---- */
+    function ensureMini() {
+      if (mini || !window.L || !$('t2map')) return;
+      try {
+        mini = L.map('t2map', { zoomControl: false, attributionControl: false,
+          scrollWheelZoom: false, dragging: true }).setView([CHURCH.lat, CHURCH.lng], 14);
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 }).addTo(mini);
+        miniLayer = L.layerGroup().addTo(mini);
+        setTimeout(function () { if (mini) mini.invalidateSize(); }, 150);
+      } catch (e) { mini = null; }
+    }
+
+    function drawPreview() {
+      if (!window.L || !$('t2map')) return;
+      ensureMini();
+      if (!mini || !miniLayer) return;
+      miniLayer.clearLayers();
+      var pts = [CHURCH];
+      journey.forEach(function (id) { var r = recById(id); if (r) pts.push(r); });
+      var line = pts.map(function (p) { return [p.lat, p.lng]; });
+      if (line.length > 1) {
+        L.polyline(line, { color: '#1f3864', weight: 3, opacity: 0.85, dashArray: '6 5' }).addTo(miniLayer);
+      }
+      pts.forEach(function (p, i) {
+        var html;
+        if (i === 0) {
+          html = '<div class="pinC" title="الكنيسة">⛪</div>';
+        } else {
+          html = '<div class="pinN">' + digit(i) + '</div>';
+        }
+        L.marker([p.lat, p.lng], {
+          icon: L.divIcon({ html: html, className: 'pinWrap', iconSize: [26, 26], iconAnchor: [13, 13] })
+        }).addTo(miniLayer).bindTooltip(i === 0 ? 'الكنيسة — بداية الرحلة' : (p.name || ''));
+      });
+      if (line.length === 1) mini.setView(line[0], 15);
+      else if (line.length > 1) mini.fitBounds(L.latLngBounds(line), { padding: [18, 18] });
+      /* السطر التحتي: العدد والمسافة والزمن */
+      var total = 0;
+      for (var k = 1; k < pts.length; k++) total += haversine(pts[k - 1], pts[k]);
+      var sum = $('t2sum');
+      if (sum) {
+        sum.innerHTML = journey.length
+          ? '<span>🧭 ' + digit(pts.length) + ' نقطة</span><span>📏 ' + fmtDist(Math.round(total)) + '</span>' +
+            '<span>⏱ ' + fmtMins(Math.round(total)) + ' مشي</span>'
+          : '<span>المسار هيظهر هنا بعد إضافة الطلبة</span>';
+      }
+    }
+
+    function drawModes() {
+      var box = $('t2modes');
+      if (!box) return;
+      box.querySelectorAll('button').forEach(function (b) {
+        b.classList.toggle('on', b.getAttribute('data-mode') === mode);
+      });
+    }
+
+    function applyMode(m) {
+      mode = m;
+      if (m === 'near' || m === 'far') {
+        journey.sort(function (a, b) {
+          var ra = recById(a), rb = recById(b);
+          if (!ra || !rb) return 0;
+          var da = haversine(CHURCH, ra), db = haversine(CHURCH, rb);
+          return m === 'far' ? db - da : da - db;
+        });
+      }
+      refresh();
+      $('t2links').innerHTML = '';
+      showBanner(m === 'far' ? '🧭 ترتيب: من الأبعد إلى الأقرب'
+        : (m === 'near' ? '🧭 ترتيب: من الأقرب إلى الأبعد' : '✋ ترتيب يدوي — استخدم ▲ ▼'));
+    }
+
+    function refresh() { drawPool(); drawJourney(); drawPreview(); drawModes(); }
 
     if ($('t2zone')) $('t2zone').onchange = refresh;
     if ($('t2find')) {
@@ -4868,6 +4948,12 @@
         if (cb) cb.checked = !!picked[id];
       });
     }
+    $('t2modes').addEventListener('click', function (e) {
+      var b = e.target.closest('button[data-mode]');
+      if (!b) return;
+      applyMode(b.getAttribute('data-mode'));
+    });
+
     $('t2add').onclick = function () {
       var n = 0;
       Object.keys(picked).forEach(function (k) {
@@ -4876,33 +4962,15 @@
       });
       picked = {};
       if (!n) alert('لم يتم تحديد أي طالب — اضغط على اسم الطالب أولًا.');
-      refresh();
+      if (n && mode !== 'manual') applyMode(mode); else refresh();
       if (n) showBanner('➕ تمت إضافة ' + digit(n) + ' إلى الرحلة');
     };
     $('t2addAll').onclick = function () {
       var list = pool(), n = 0;
       list.forEach(function (r) { if (journey.indexOf(r.id) < 0) { journey.push(r.id); n++; } });
       picked = {};
-      refresh();
+      if (n && mode !== 'manual') applyMode(mode); else refresh();
       if (n) showBanner('➕ تمت إضافة ' + digit(n) + ' إلى الرحلة');
-    };
-    $('t2auto').onclick = function () {
-      if (journey.length < 2) return;
-      var prev = CHURCH, rest = journey.slice(), out = [];
-      while (rest.length) {
-        var bi = 0, bd = Infinity;
-        rest.forEach(function (id, i) {
-          var r = recById(id);
-          var d = haversine(prev, r);
-          if (d < bd) { bd = d; bi = i; }
-        });
-        var pickId = rest.splice(bi, 1)[0];
-        out.push(pickId);
-        prev = recById(pickId) || prev;
-      }
-      journey = out;
-      drawJourney();
-      showBanner('↕ تم ترتيب الرحلة من الأقرب إلى الأبعد بدايةً من الكنيسة');
     };
     $('t2clear').onclick = function () {
       journey = []; picked = {};
@@ -4978,6 +5046,9 @@
       if (mv === 'del') journey.splice(i, 1);
       else if (mv === 'up' && i > 0) { journey.splice(i, 1); journey.splice(i - 1, 0, id); }
       else if (mv === 'down' && i < journey.length - 1) { journey.splice(i, 1); journey.splice(i + 1, 0, id); }
+      /* أي ترتيب يدوي يخرج من الوضع التلقائي */
+      if (mode !== 'manual' && mv !== 'del') { mode = 'manual'; drawModes(); }
+      $('t2links').innerHTML = '';
       refresh();
     });
 
