@@ -3089,6 +3089,16 @@
   function pct(a, b) { return b ? Math.round((a / b) * 100) : 0; }
 
   /* حساب كل الأرقام من السجلات الظاهرة للمستخدم */
+  /* عدد الرحلات المخطّطة والطلبة اللي فيها (مش زيارات لحد ما تتم) */
+  function plannedStats() {
+    var js = (state.journeys || []).filter(function (j) { return j.status !== 'done'; });
+    var seen = {}, n = 0;
+    js.forEach(function (j) {
+      (j.ids || []).forEach(function (id) { if (!seen[id]) { seen[id] = 1; n++; } });
+    });
+    return { journeys: js.length, students: n };
+  }
+
   function dashCompute(records) {
     var st = {
       total: records.length, visited: 0, never: 0, old6: 0, old12: 0,
@@ -3172,8 +3182,10 @@
       kpiHTML('اتزاروا مرة على الأقل', digit(st.visited), digit(st.visitedPct) + '%') +
       kpiHTML('لم يُزَر أبدًا', digit(st.never), digit(pct(st.never, st.total)) + '%', 'warn') +
       kpiHTML('آخر زيارة أقدم من ٦ شهور', digit(st.old6), digit(pct(st.old6, st.total)) + '%', 'warn') +
-      kpiHTML('إجمالي الزيارات', digit(st.visits)) +
+      kpiHTML('إجمالي الزيارات (تمّت)', digit(st.visits)) +
       kpiHTML('متوسط العمر من آخر زيارة', st.avgMonths == null ? '—' : digit(Math.round(st.avgMonths)) + ' شهر') +
+      kpiHTML('رحلات مخطّطة (لسه)', digit(plannedStats().journeys),
+        digit(plannedStats().students) + ' طالب') +
       '</div>';
 
     /* سطر تشخيص: يساعد على معرفة سبب أي رقم غلط */
@@ -3187,7 +3199,8 @@
         'background:#f7f9fc;border:1px solid var(--line);border-radius:8px;padding:6px 8px;margin:4px 0 8px">' +
         '🔎 تشخيص: زيارات محفوظة = ' + digit(st.visits) + ' · طلبة عندهم آخر زيارة = ' + digit(withLast) +
         ' · مجموع الشرائح (مع لم يُزَر) = ' + digit(sumBands) + ' · مثال تاريخ = ' +
-        esc(sample || '—') + ' · نسخة التطبيق = ' + esc(window.LOCORG_BUILD || '?') +
+        esc(sample || '—') + ' · رحلات مخطّطة = ' + digit(plannedStats().journeys) +
+        ' · نسخة التطبيق = ' + esc(window.LOCORG_BUILD || '?') +
         ' · نسخة السيرفر = ' + esc(state.srvVersion || 'لم يُفحص') + '</div>';
     })();
 
@@ -4108,49 +4121,54 @@
         .catch(function () { return { ok: false, local: true }; });
     },
 
-    /* إتمام الرحلة: زيارة لكل طالب بنفس تاريخ الرحلة ونفس الخدام، ثم إزالة الرحلة */
+    /* إتمام رحلة = تحويلها لزيارات.
+       الرحلة مخطّطة ومابتتحسبش زيارة؛ الزيارة بتتكتب بس هنا وبعد تأكيد
+       السيرفر (أو محليًا في وضع بلا شيت). */
     complete: function (name, notes) {
       var j = JOURNEYS.get(name);
       if (!j) return Promise.resolve({ ok: false, error: 'الرحلة غير موجودة' });
       var when = j.date || todayISO();
       var servants = j.servants || '';
       var ids = (j.ids || []).slice();
-      var doc = visitsDoc();
-      var added = [];
-      var u = (state.auth && state.auth.email) || '';
       var byId = notes || {};
+      var u = (state.auth && state.auth.email) || '';
       var noteOf = function (id) {
         var extra = String(byId[id] || byId[String(id)] || '').trim();
         return 'رحلة ' + name + (extra ? ' — ' + extra : '');
       };
-      ids.forEach(function (id) {
-        var arr = doc[id] || (doc[id] = []);
-        if (arr.some(function (v) {
-          return String(v.at) === String(when) && String(v.by || '') === String(servants);
-        })) return;
-        arr.push({ at: when, by: servants, notes: noteOf(id), user: u,
-          addedAt: new Date().toISOString() });
-        added.push(id);
-      });
-      /* بلا شيت: نحفظ محليًا. مع الشيت: completeJourney هو اللي بيكتب الزيارات
-         (الكتابة من الاتنين كانت سبب إن الزيارة تتسجل مرتين) */
-      if (!API.enabled()) STORE.persist();
-      buildRecords();
-      buildStatusChips();
-      buildVisitChips();
-      applyFilter();
-      refreshAfterChange();
+      var day = dayOf(when);
+
+      /* بلا شيت: بنكتب الزيارات محليًا (مفيش سيرفر) */
       if (!API.enabled()) {
+        var doc0 = visitsDoc();
+        var added0 = 0;
+        ids.forEach(function (id) {
+          var arr = doc0[id] || (doc0[id] = []);
+          if (arr.some(function (v) {
+            return dayOf(v.at) === day && String(v.by || '') === servants;
+          })) return;
+          arr.push({ at: day, by: servants, notes: noteOf(id), user: u,
+            addedAt: new Date().toISOString() });
+          added0++;
+        });
         state.journeys = (state.journeys || []).filter(function (x) { return x.name !== name; });
         syncJourneysUI();
         JOURNEYS._persistLocal();
+        STORE.persist();
+        buildRecords();
+        buildStatusChips();
+        buildVisitChips();
+        applyFilter();
+        refreshAfterChange();
         return Promise.resolve({ ok: true, local: true, visited: ids.length,
-          added: added.length, date: when, servants: servants });
+          added: added0, date: day, servants: servants });
       }
+
+      /* مع الشيت: completeJourney هو الكاتب الوحيد للزيارات */
       var payload = API.authParams();
       payload.action = 'completeJourney';
       payload.name = name;
-      payload.date = when;
+      payload.date = day;
       payload.notes = byId;
       return API.post(payload).then(function () {
         return JOURNEYS.reload();
@@ -4159,14 +4177,21 @@
         if (JOURNEYS.get(name)) {
           return { ok: false, error: 'الشيت مازال فيه الرحلة — تأكد من نشر آخر Code.gs (completeJourney)' };
         }
-        /* نقرا الزيارات من الشيت (مصدر الحقيقة) بعد الإتمام */
+        /* الزيارات بقت من الشيت: نقراها ونعيد بناء الشاشة */
         return STORE.loadSheets().then(function () {
+          var got = 0;
+          ids.forEach(function (id) {
+            var arr = visitsDoc()[id] || [];
+            if (arr.some(function (v) {
+              return dayOf(v.at) === day && String(v.by || '') === servants;
+            })) got++;
+          });
           buildRecords();
           buildStatusChips();
           buildVisitChips();
           applyFilter();
           refreshAfterChange();
-          return { ok: true, visited: ids.length, added: added.length, date: when, servants: servants };
+          return { ok: true, visited: ids.length, added: got, date: day, servants: servants };
         });
       }).catch(function (e) {
         return { ok: false, error: (e && e.message) || 'خطأ في الاتصال' };
@@ -5204,7 +5229,7 @@
 
     var body =
       '<div class="jnselrow">' +
-        '<label for="jwSel">الرحلة</label>' +
+        '<label for="jwSel">الرحلة المخطّطة</label>' +
         '<select id="jwSel">' + selOpts + '</select>' +
       '</div>' +
       '<div class="jfrow">' +
@@ -5256,12 +5281,12 @@
       '</div>';
     var foot =
       '<button class="btn primary" id="t2save" data-jsave="1">💾 حفظ الرحلة</button>' +
-      '<button class="btn primary" id="tourDone">✓ تمت (تسجيل زيارات)</button>' +
+      '<button class="btn primary" id="tourDone">✓ تمّت — سجّل الزيارات</button>' +
       '<button class="btn" id="tourWho">👥 الطلبة</button>' +
       '<button class="btn ghost" id="tourDel">🗑️ حذف</button>' +
       '<button class="btn" id="tourGo">🚶 ابدأ الرحلة</button>' +
       '<button class="btn ghost" id="tourClose">إغلاق</button>';
-    openModal(preset.name ? ('✏️ تعديل رحلة ' + preset.name) : '🚶 رحلة جديدة', body, foot);
+    openModal(preset.name ? ('✏️ تعديل رحلة مخطّطة — ' + preset.name) : '🚶 رحلة جديدة (مخطّطة)', body, foot);
     var sheetEl = document.querySelector('#modal .sheet');
     if (sheetEl) sheetEl.classList.add('wide');
 
