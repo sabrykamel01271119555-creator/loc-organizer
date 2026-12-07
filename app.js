@@ -456,12 +456,8 @@
           Object.keys(srv).forEach(function (k) {
             var a = srv[k], b = local[kind][k];
             if (kind === 'visits' && a && a.length) {
-              /* تواريخ الزيارات لازم تفضل YYYY-MM-DD (الشيت بيرجّع طوابع زمنية) */
-              a = a.map(function (v) {
-                var d = String((v && v.at) || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
-                if (d) v.at = d[1] + '-' + d[2] + '-' + d[3];
-                return v;
-              });
+              /* تواريخ الزيارات لازم تفضل YYYY-MM-DD (الشيت بيرجّع طوابع/أرقام) */
+              a = a.map(function (v) { if (v) v.at = dayOf(v.at); return v; });
             }
             if (kind === 'visits' && Array.isArray(a)) {
               /* دمج الزيارات (اتحاد) بدل الاستبدال: أي زيارة من السيرفر بتتضاف من غير ما نمسح المحلية */
@@ -731,7 +727,7 @@
       r.tno = r.no; r.no = i + 1; r.color = zoneOf(r.zone).color;
       r.visits = VISITS.list(r.id);
       var lv = vIdx.last[r.id];
-      r.lastVisit = lv ? lv.at : '';
+      r.lastVisit = lv ? dayOf(lv.at) : '';
       r.visitedBy = lv ? lv.by : '';
       r.monthsSinceVisit = lv ? monthsSince(lv.at) : null;
       r.visitCount = vIdx.count[r.id] || 0;
@@ -1306,6 +1302,16 @@
   }
   function setProvLabel(t) { $('fProv').textContent = t; }
 
+  /* ختم النسخة في الفوتر — للتأكد إن التحديث وصل للمتصفح */
+  function showBuildStamp() {
+    var el = document.getElementById('fBuild');
+    if (!el) return;
+    var b = window.LOCORG_BUILD || '';
+    var srv = state.srvVersion ? (' · سيرفر ' + state.srvVersion) : '';
+    el.textContent = 'نسخة التطبيق ' + b + srv;
+    el.title = 'نسخة المتصفح: ' + b + (srv ? (' · نسخة السيرفر: ' + srv) : '');
+  }
+
   /* تنبيه واضح لو السيرفر منشور بنسخة قديمة — ساعتها الرحلات والزيارات مش هتتحفظ */
   function checkServerVersion() {
     if (!API.enabled()) return;
@@ -1318,6 +1324,9 @@
         return;
       }
       var srv = String(res.version || '');
+      state.srvVersion = srv;
+      showBuildStamp();
+      state.srvCheckedAt = new Date().toISOString();
       var want = String(((window.LOCORG_CONFIG || {}).appVersion) || '');
       if (!srv || (want && srv !== want)) {
         showBanner('⚠️ نسخة السيرفر ' + (srv ? '<b>' + esc(srv) + '</b>' : 'غير معروفة') +
@@ -3146,6 +3155,21 @@
       kpiHTML('متوسط العمر من آخر زيارة', st.avgMonths == null ? '—' : digit(Math.round(st.avgMonths)) + ' شهر') +
       '</div>';
 
+    /* سطر تشخيص: يساعد على معرفة سبب أي رقم غلط */
+    (function () {
+      var withLast = 0, sumBands = 0, sample = '';
+      (state.records || []).forEach(function (r) {
+        if (r.lastVisit) { withLast++; if (!sample) sample = String(r.lastVisit); }
+      });
+      Object.keys(st.bands).forEach(function (k) { sumBands += st.bands[k] || 0; });
+      h += '<div class="hint" style="font-size:10.5px;color:#6b7280;line-height:1.6;' +
+        'background:#f7f9fc;border:1px solid var(--line);border-radius:8px;padding:6px 8px;margin:4px 0 8px">' +
+        '🔎 تشخيص: زيارات محفوظة = ' + digit(st.visits) + ' · طلبة عندهم آخر زيارة = ' + digit(withLast) +
+        ' · مجموع الشرائح (مع لم يُزَر) = ' + digit(sumBands) + ' · مثال تاريخ = ' +
+        esc(sample || '—') + ' · نسخة التطبيق = ' + esc(window.LOCORG_BUILD || '?') +
+        ' · نسخة السيرفر = ' + esc(state.srvVersion || 'لم يُفحص') + '</div>';
+    })();
+
     /* توزيع آخر زيارة */
     var bands = [{ k: 'never', t: 'لم يُزَر', v: st.never, c: '#b9c1cf' }]
       .concat(DASH_BANDS.map(function (b) {
@@ -4138,8 +4162,28 @@
     return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
   }
 
+  /* أي شكل تاريخ من الشيت (نص / طابع زمني / رقم serial) → YYYY-MM-DD */
+  function dayOf(v) {
+    if (v == null || v === '') return '';
+    if (typeof v === 'number' && v > 20000 && v < 80000) {
+      var d0 = new Date(Math.round((v - 25569) * 86400000));
+      return d0.getUTCFullYear() + '-' + ('0' + (d0.getUTCMonth() + 1)).slice(-2) + '-' +
+        ('0' + d0.getUTCDate()).slice(-2);
+    }
+    var t = String(v).trim();
+    var m0 = t.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (m0) return m0[1] + '-' + m0[2] + '-' + m0[3];
+    m0 = t.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+    if (m0) return m0[3] + '-' + ('0' + m0[2]).slice(-2) + '-' + ('0' + m0[1]).slice(-2);
+    return t;
+  }
+
   function parseISODate(s) {
     /* يقبل YYYY-MM-DD وكمان الطوابع الزمنية اللي Sheets بيرجّعها (2026-12-07T00:00:00.000Z) */
+    var raw = s;
+    if (typeof raw === 'number' && raw > 20000 && raw < 80000) {
+      return new Date(Math.round((raw - 25569) * 86400000));
+    }
     var m = String(s || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
     if (m) return new Date(+m[1], +m[2] - 1, +m[3]);
     m = String(s || '').match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
@@ -4161,6 +4205,12 @@
 
   var VISITS = {
     list: function (id) {
+      var out = (visitsDoc()[id] || []).slice();
+      out.forEach(function (v) { v.at = dayOf(v.at); });
+      out.sort(function (a, b) { return String(b.at).localeCompare(String(a.at)); });
+      return out;
+    },
+    _listRaw: function (id) {
       var arr = (visitsDoc()[id] || []).slice();
       arr.sort(function (a, b) { return String(b.at).localeCompare(String(a.at)); });
       return arr;
@@ -6104,6 +6154,7 @@
     bind();
     startEngine();
     syncJourneysUI();
+    showBuildStamp();
     checkServerVersion();
     /* إعادة الفحص بعد ما الجلسة والشيت يخلصوا تحميل (أول نداء ممكن يسبق التوكن) */
     setTimeout(checkServerVersion, 4000);
