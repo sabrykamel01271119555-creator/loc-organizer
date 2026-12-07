@@ -3262,15 +3262,19 @@
       .sort(function (a, b) { return b.c - a.c || String(a.n).localeCompare(String(b.n)); });
     var allVisits = 0;
     Object.keys(st.visitors).forEach(function (n) { allVisits += st.visitors[n]; });
+    /* النسبة = عدد الزيارات اللي الاسم شارك فيها ÷ إجمالي الزيارات المحفوظة */
+    var totalVisits = st.visits || 0;
     h += '<h4>الخدام (كل اسم لوحده) — ' + digit(tops.length) + ' اسم · ' +
-      digit(allVisits) + ' مشاركة في زيارة</h4>';
+      digit(allVisits) + ' مشاركة في زيارة</h4>' +
+      '<div class="dhint" style="font-size:11px">النسبة = زيارات الاسم ÷ إجمالي الزيارات (' +
+      digit(totalVisits) + ')</div>';
     h += tops.length
       ? '<div class="famlist" style="max-height:260px"><table class="famtbl dash-tbl">' +
-        '<thead><tr><th>#</th><th>الاسم</th><th>مرات</th><th>النسبة</th><th>آخر زيارة</th></tr></thead><tbody>' +
+        '<thead><tr><th>#</th><th>الاسم</th><th>زيارات شارك فيها</th><th>النسبة</th><th>آخر زيارة</th></tr></thead><tbody>' +
         tops.map(function (t, i) {
           return '<tr><td>' + digit(i + 1) + '</td><td><b>' + esc(t.n) + '</b></td>' +
-            '<td>' + digit(t.c) + '</td>' +
-            '<td>' + digit(pct(t.c, allVisits)) + '٪</td>' +
+            '<td>' + digit(t.c) + ' من ' + digit(totalVisits) + '</td>' +
+            '<td>' + (totalVisits ? digit(pct(t.c, totalVisits)) + '٪' : '—') + '</td>' +
             '<td>' + (st.visitorLast[t.n] ? fmtDMY(st.visitorLast[t.n]) : '—') + '</td></tr>';
         }).join('') + '</tbody></table></div>'
       : '<div class="empty">لا توجد زيارات مسجّلة حتى الآن.</div>';
