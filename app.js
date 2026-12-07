@@ -239,7 +239,7 @@
   /*      كل تعديل (إحداثيات / اعتماد / ملاحظة) بيتسجل هنا، وبيتحفظ في     */
   /*      المتصفح دايمًا + في الملف locations.json لما التطبيق يعمل على    */
   /*      السيرفر المحلي (node serve.js).                                  */
-  window.LOCORG_BUILD = '2026-12-03.9';
+  window.LOCORG_BUILD = '2026-12-07.2';
 
   /* ------------------------------------------------------------------ */
   function nowISO() { return new Date().toISOString(); }
@@ -1284,6 +1284,27 @@
     b.classList.add('show');
   }
   function setProvLabel(t) { $('fProv').textContent = t; }
+
+  /* تنبيه واضح لو السيرفر منشور بنسخة قديمة — ساعتها الرحلات والزيارات مش هتتحفظ */
+  function checkServerVersion() {
+    if (!API.enabled()) return;
+    var params = API.authParams();
+    params.action = 'ping';
+    API.get(params, 12000).then(function (res) {
+      if (!res || !res.ok) {
+        showBanner('⚠️ السيرفر مش بيرد على الأداة — الرحلات والزيارات مش هتتحفظ. ' +
+          'راجع رابط النشر من <b>⚙️ الإعدادات</b>.');
+        return;
+      }
+      var srv = String(res.version || '');
+      var want = String(((window.LOCORG_CONFIG || {}).appVersion) || '');
+      if (!srv || (want && srv !== want)) {
+        showBanner('⚠️ نسخة السيرفر ' + (srv ? '<b>' + esc(srv) + '</b>' : 'غير معروفة') +
+          ' — المطلوب <b>' + esc(want) + '</b>. الحفظ في الشيت مش هيتم لحد ما تعمل ' +
+          'Deploy ← Manage deployments ← Edit ← <b>New version</b> بـ Code.gs الجديد.');
+      }
+    }).catch(function () {});
+  }
 
   function startEngine() {
     var wantsGoogle = state.provider === 'google';
@@ -2725,7 +2746,7 @@
         API.get(ping, 12000).then(function (res) {
           if (res && res.ok) {
             var srv = String(res.version || '');
-            var want = String(CFG.appVersion || '');
+            var want = String(((window.LOCORG_CONFIG || {}).appVersion) || '');
             var verTxt = srv ? (' · نسخة السيرفر: <b>' + esc(srv) + '</b>') : '';
             var warn = '';
             if (!srv) warn = '<br>⚠️ السيرفر مش بيرجّع نسخة — النشر قديم: الصق Code.gs ثم ' +
@@ -5121,7 +5142,7 @@
           '<div class="t2links" id="t2links"></div>' +
           '<div class="t2foot">' +
             '<button class="btn primary" id="t2gen">🗺️ توليد رابط الرحلة</button>' +
-            '<button class="btn" id="t2save">💾 حفظ الرحلة</button>' +
+            '<button class="btn" id="t2savePane" data-jsave="1">💾 حفظ الرحلة</button>' +
             '<button class="btn ghost" id="t2clear">🗑️ تفريغ</button>' +
           '</div>' +
           '<div class="hint">اختر «من الأقرب» أو «من الأبعد» فيترتّب المسار تلقائيًا من ⛪ الكنيسة، ' +
@@ -5129,7 +5150,7 @@
         '</div>' +
       '</div>';
     var foot =
-      '<button class="btn primary" id="t2save">💾 حفظ الرحلة</button>' +
+      '<button class="btn primary" id="t2save" data-jsave="1">💾 حفظ الرحلة</button>' +
       '<button class="btn primary" id="tourDone">✓ تمت (تسجيل زيارات)</button>' +
       '<button class="btn" id="tourWho">👥 الطلبة</button>' +
       '<button class="btn ghost" id="tourDel">🗑️ حذف</button>' +
@@ -5394,7 +5415,7 @@
       journeysWindow(v === '__new__' ? null : v);
     };
 
-    $('t2save').onclick = function () {
+    function doSave(btn) {
       if (!journey.length) {
         alert('الرحلة فارغة — أضف طالبًا واحدًا على الأقل قبل الحفظ.');
         return;
@@ -5404,7 +5425,7 @@
       var servants = String((($('jwServ') || {}).value) || '').trim();
       var note = String((($('jwNote') || {}).value) || '').trim();
       if (!servants) { alert('اكتب اسم الخادم أو الخدام المسؤولين عن الرحلة.'); return; }
-      var btn = $('t2save');
+      btn = btn || $('t2save');
       var nStudents = journey.length;
       btn.disabled = true;
       btn.textContent = '… جارٍ الحفظ';
@@ -5448,7 +5469,11 @@
           showBanner('⚠️ ' + m);
           alert('⚠️ ' + m);
         });
-    };
+    }
+    /* زرّان للحفظ (جو اللوحة وتحت النافذة) — الاتنين بيشغّلوا نفس الدالة */
+    Array.prototype.forEach.call(document.querySelectorAll('#modal [data-jsave]'), function (b) {
+      b.onclick = function () { doSave(b); };
+    });
     function needSaved() {
       if (preset.name) return true;
       alert('احفظ الرحلة الأول (زر «💾 حفظ الرحلة»)، بعد كده «تمت» بيسجّل الزيارات ' +
@@ -6054,6 +6079,9 @@
     bind();
     startEngine();
     syncJourneysUI();
+    checkServerVersion();
+    /* إعادة الفحص بعد ما الجلسة والشيت يخلصوا تحميل (أول نداء ممكن يسبق التوكن) */
+    setTimeout(checkServerVersion, 4000);
 
     /* ?ovf=1 — تشخيص تجاوز العرض (موبايل): أي عنصر خارج الشاشة */
     if (location.search.indexOf('ovf=1') >= 0) {
@@ -6202,6 +6230,7 @@
       fmtDist: fmtDist, fmtMins: fmtMins,
       JOURNEYS: JOURNEYS, syncJourneysUI: syncJourneysUI, fmtDMY: fmtDMY,
       journeysWindow: journeysWindow, completeJourneyModal: completeJourneyModal, journeyStudentsModal: journeyStudentsModal,
+      checkServerVersion: checkServerVersion,
       journeysModal: journeysModal
     };
 
