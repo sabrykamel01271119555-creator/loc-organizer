@@ -219,6 +219,43 @@
   .sheet.wide .foot{flex:0 0 auto; background:#fff; box-shadow:0 -6px 14px rgba(13,26,47,.06)}
   .dact{display:flex; gap:8px; align-items:center; margin-bottom:7px; flex-wrap:wrap}
   .auacts{display:flex; gap:4px; flex-wrap:wrap}
+  /* ===== إدارة المستخدمين: سطر لكل حساب ===== */
+  .uhint{font-size:11.5px; line-height:1.7; color:#5f6b80; margin-bottom:8px}
+  .uhint.bad{color:#b3231b; font-weight:600}
+  .uchips{display:flex; gap:6px; flex-wrap:wrap; margin-bottom:8px}
+  .uchip{font-size:11.5px; background:#f1f5fb; border:1px solid var(--line); border-radius:999px; padding:3px 10px}
+  .uchip.ok{background:#eaf7ee; border-color:#cbe8d3; color:#0b6b2f}
+  .uchip.off{background:#fdeceb; border-color:#f6cbc7; color:#b3231b}
+  .uchip.adm{background:#eef4ff; border-color:#cfdcf5; color:#24457f}
+  .uchip.warn{background:#fff7e6; border-color:#f3e2bd; color:#8a6100}
+  .umsg{min-height:16px; font-size:11.5px; font-weight:600; margin-bottom:6px}
+  .umsg.good{color:#0b6b2f}
+  .umsg.bad{color:#b3231b}
+  .ulist{display:flex; flex-direction:column; gap:6px}
+  .urow{display:grid; grid-template-columns:34px minmax(0,1.5fr) 130px auto; gap:8px; align-items:center;
+    border:1px solid var(--line); border-radius:11px; padding:7px 9px; background:#fff}
+  .urow.req{background:#fffdf5; border-color:#f0e2bf}
+  .urow.off{background:#fbfbfd}
+  .uav{width:32px; height:32px; border-radius:50%; background:#eef4ff; color:#24457f;
+    display:grid; place-items:center; font-weight:700; font-size:13px}
+  .uav.dim{background:#f2f3f6; color:#98a0ad}
+  .uwho{min-width:0; display:flex; flex-direction:column; gap:1px}
+  .uwho b{font-size:12.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+  .ume{color:#0b6b2f; font-style:normal; font-size:11px}
+  .umail{font-size:11px; color:#6b7280; direction:ltr; text-align:right;
+    white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+  .ugrade select{padding:4px 6px; border:1px solid var(--line); border-radius:7px;
+    font:inherit; font-size:11.5px; background:#fff; width:100%}
+  .uacts{display:flex; gap:4px; flex-wrap:wrap; justify-content:flex-end}
+  .usec{font-size:12px; font-weight:700; color:#0d1a2f; margin:12px 0 6px}
+  .btn.sm.onadm{background:#eef4ff; color:#24457f; border-color:#cfdcf5}
+  @media (max-width:760px){
+    .urow{grid-template-columns:30px minmax(0,1fr); grid-template-areas:"av who" "g g" "a a"}
+    .urow .uav{grid-area:av}
+    .urow .uwho{grid-area:who}
+    .urow .ugrade{grid-area:g}
+    .urow .uacts{grid-area:a; justify-content:flex-start}
+  }
   .btn.sm{padding:4px 9px; font-size:11.5px; border-radius:7px}
   .btn.danger{background:#fdeceb; color:#b3231b; border-color:#f6cbc7}
   .btn.danger:hover{background:#fbe0dd}
@@ -947,10 +984,10 @@
 </div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script src="config.js?v=40"></script>
-<script src="data.js?v=40"></script>
-<script src="auth.js?v=40"></script>
-<script src="app.js?v=40"></script>
+<script src="config.js?v=41"></script>
+<script src="data.js?v=41"></script>
+<script src="auth.js?v=41"></script>
+<script src="app.js?v=41"></script>
 <script>
 /* لو صفحة HTML قديمة محفوظة في الكاش: نعيد التحميل مرة واحدة بعنوان جديد */
 setTimeout(function () {

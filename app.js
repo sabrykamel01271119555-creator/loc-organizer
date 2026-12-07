@@ -3430,26 +3430,25 @@
   function usersAdminModal() {
     if (!isAdmin()) { alert('النافذة دي للمسؤول بس.'); return; }
     var body =
-      '<div class="hint" style="font-size:11.5px;line-height:1.75;margin-bottom:10px">' +
-        '<b>الصلاحية (الصف)</b>: ص١..ص٦ = بيشوف طلبة صفه بس، و<b>«كل الصفوف (مشاهدة)»</b> = ' +
-        'بيشوف بيانات كل الصفوف للمشاهدة والتقارير.<br>' +
-        '<b>مسؤول النظام</b>: صلاحية إدارة لوحدها — تعديل الحسابات وحذف البيانات. ' +
-        'أنت بس اللي عندك الصلاحية دي (مالك السكربت)، وتقدر تديها لحد أو تشيلها منه.<br>' +
-        'كل تغيير بيتم على الشيت وبيتسجل في تاب <b>audit</b> باسمك.' +
+      '<div class="uhint">' +
+        '<b>الاسم</b> و<b>بريد الدخول</b> و<b>كلمة السر</b> — كل الأزرار على سطر الحساب نفسه. ' +
+        'الصف بيتغيّر من القائمة، والمسؤول بيتمكّن/يتشال بزر، والحذف بتأكيد.' +
       '</div>' +
-      '<div id="auMsg" class="hint" style="color:#0b6b2f;font-weight:600;min-height:16px"></div>' +
-      '<div id="auList"><div class="hint">… بجيب المستخدمين</div></div>' +
-      '<div class="jfhead" style="margin-top:12px">➕ إضافة مستخدم</div>' +
+      '<div id="auStats" class="uchips"></div>' +
+      '<div id="auMsg" class="umsg"></div>' +
+      '<div id="auReq"></div>' +
+      '<div id="auList" class="ulist"><div class="uhint">… بجيب المستخدمين</div></div>' +
+      '<div class="usec">➕ إضافة حساب جديد</div>' +
       '<div class="dact">' +
-        '<input type="text" id="auEmail" class="din" placeholder="البريد الإلكتروني" style="direction:ltr;text-align:left" />' +
-        '<input type="text" id="auName" class="din" placeholder="الاسم (اختياري)" />' +
+        '<input type="text" id="auName" class="din" placeholder="الاسم" />' +
+        '<input type="text" id="auEmail" class="din" placeholder="بريد الدخول (name@mail.com)" style="direction:ltr;text-align:left" />' +
       '</div>' +
       '<div class="dact">' +
+        '<input type="text" id="auPass" class="din" placeholder="كلمة السر (٦ حروف على الأقل)" style="direction:ltr;text-align:left" />' +
         '<select id="auGrade" class="din">' + gradeOptions(0) + '</select>' +
-        '<input type="password" id="auPass" class="din" placeholder="كلمة سر (٦ حروف على الأقل)" style="direction:ltr;text-align:left" />' +
       '</div>' +
       '<div class="dact">' +
-        '<button class="btn primary db" id="auAdd">➕ إضافة المستخدم</button>' +
+        '<button class="btn primary db" id="auAdd">➕ إضافة بالبريد وكلمة السر</button>' +
       '</div>';
 
     openModal('👥 إدارة المستخدمين', body,
@@ -3468,116 +3467,169 @@
     function msg(t, ok) {
       var el = $('auMsg');
       if (!el) return;
-      el.textContent = t;
-      el.style.color = ok === false ? '#b3231b' : '#0b6b2f';
+      el.textContent = t || '';
+      el.className = 'umsg' + (ok === false ? ' bad' : (t ? ' good' : ''));
+    }
+    function initial(nm) {
+      return String(nm || '؟').trim().charAt(0) || '؟';
     }
 
     function render(afterMsg) {
       msg('… بحدّث');
-      q('admin.users').then(function (r) {
-        var users = (r.users || []).slice().sort(function (a, b) {
-          return (Number(a.grade) - Number(b.grade)) || String(a.email).localeCompare(String(b.email));
-        });
-        var me = String((API.account() || {}).email || '').toLowerCase();
-        $('auList').innerHTML =
-          '<table class="famtbl dash-tbl" style="width:100%"><thead><tr>' +
-          '<th>البريد</th><th>الاسم</th><th>الصلاحية (الصف)</th><th>مسؤول النظام</th>' +
-          '<th>الحالة</th><th>إجراءات</th>' +
-          '</tr></thead><tbody>' +
-          users.map(function (u) {
+      Promise.all([q('admin.users'), q('admin.requests').catch(function () { return { pending: [] }; })])
+        .then(function (out) {
+          var users = (out[0].users || []).slice();
+          var pending = (out[1] || {}).pending || [];
+          var me = String((API.account() || {}).email || '').toLowerCase();
+          users.sort(function (a, b) {
+            return (Number(a.grade) - Number(b.grade)) || String(a.email).localeCompare(String(b.email));
+          });
+          var nAdm = users.filter(function (u) { return u.admin; }).length;
+          var nActive = users.filter(function (u) { return u.active; }).length;
+
+          $('auStats').innerHTML =
+            '<span class="uchip">👥 ' + digit(users.length) + ' حساب</span>' +
+            '<span class="uchip ok">✅ ' + digit(nActive) + ' مفعّل</span>' +
+            '<span class="uchip off">⛔ ' + digit(users.length - nActive) + ' موقوف</span>' +
+            '<span class="uchip adm">🛡️ ' + digit(nAdm) + ' مسؤول نظام</span>' +
+            (pending.length ? '<span class="uchip warn">⏳ ' + digit(pending.length) + ' طلب معلّق</span>' : '');
+
+          /* طلبات الدخول المعلّقة — زر سماح مباشرة */
+          $('auReq').innerHTML = pending.length
+            ? '<div class="usec">⏳ طلبات محتاجة سماح</div>' + pending.map(function (r) {
+                var em = String(r.email || '');
+                return '<div class="urow req" data-em="' + esc(em) + '" data-g="' +
+                  Number(r.grade || 0) + '">' +
+                  '<div class="uav">' + esc(initial(r.name || em)) + '</div>' +
+                  '<div class="uwho"><b>' + esc(r.name || '—') + '</b>' +
+                    '<span class="umail">' + esc(em) + '</span></div>' +
+                  '<div class="ugrade">' + esc(gradeLabel(r.grade)) + '</div>' +
+                  '<div class="uacts">' +
+                    '<button class="btn sm primary" data-r="ok" data-em="' + esc(em) + '">✅ سماح</button>' +
+                    '<button class="btn sm ghost" data-r="no" data-em="' + esc(em) + '">⛔ رفض</button>' +
+                  '</div></div>';
+              }).join('')
+            : '';
+
+          $('auList').innerHTML = users.map(function (u) {
             var em = String(u.email || '');
             var isMe = em.toLowerCase() === me;
-            return '<tr data-em="' + esc(em) + '">' +
-              '<td style="direction:ltr;text-align:left">' + esc(em) +
-                (isMe ? ' <b style="color:#0b6b2f">(أنت)</b>' : '') + '</td>' +
-              '<td>' + esc(u.name || '—') + '</td>' +
-              '<td><select class="aug" data-em="' + esc(em) + '">' + gradeOptions(u.grade) + '</select></td>' +
-              '<td>' + (u.admin
-                ? '<b style="color:#0b6b2f">✅ مسؤول</b> <button class="btn sm ghost" data-a="adm" data-em="' +
-                  esc(em) + '" data-v="0"' + (isMe ? ' disabled title="مش ممكن تشيلها من حسابك"' : '') + '>إزالة</button>'
-                : '<button class="btn sm" data-a="adm" data-em="' + esc(em) + '" data-v="1">تمكين</button>') +
-              '</td>' +
-              '<td>' + (u.active ? '✅ مفعّل' : '⛔ موقوف') + '</td>' +
-              '<td class="auacts">' +
-                '<button class="btn sm" data-a="toggle" data-em="' + esc(em) + '" data-v="' + (u.active ? '0' : '1') + '">' +
+            return '<div class="urow' + (u.active ? '' : ' off') + '" data-em="' + esc(em) + '">' +
+              '<div class="uav' + (u.active ? '' : ' dim') + '">' + esc(initial(u.name || em)) + '</div>' +
+              '<div class="uwho">' +
+                '<b>' + esc(u.name || '—') + (isMe ? ' <i class="ume">(أنت)</i>' : '') + '</b>' +
+                '<span class="umail">' + esc(em) + '</span>' +
+              '</div>' +
+              '<div class="ugrade"><select class="aug" data-em="' + esc(em) + '">' +
+                gradeOptions(u.grade) + '</select></div>' +
+              '<div class="uacts">' +
+                '<button class="btn sm ' + (u.active ? 'ghost' : 'primary') + '" data-a="toggle" data-em="' +
+                  esc(em) + '" data-v="' + (u.active ? '0' : '1') + '">' +
                   (u.active ? '⛔ إيقاف' : '✅ تفعيل') + '</button>' +
-                '<button class="btn sm ghost" data-a="pass" data-em="' + esc(em) + '">🔑 كلمة سر</button>' +
+                '<button class="btn sm' + (u.admin ? ' onadm' : ' ghost') + '" data-a="adm" data-em="' +
+                  esc(em) + '" data-v="' + (u.admin ? '0' : '1') + '"' +
+                  (isMe ? ' disabled title="مش ممكن تشيلها من حسابك"' : '') + '>' +
+                  (u.admin ? '🛡️ مسؤول ✓' : '🛡️ مسؤول') + '</button>' +
+                '<button class="btn sm ghost" data-a="pass" data-em="' + esc(em) + '">🔑 سر</button>' +
                 '<button class="btn sm danger" data-a="del" data-em="' + esc(em) + '"' +
                   (isMe ? ' disabled title="مش ممكن تحذف حسابك"' : '') + '>🗑️ حذف</button>' +
-              '</td></tr>';
-          }).join('') + '</tbody></table>';
-        Array.prototype.forEach.call(document.querySelectorAll('#auList .aug'), function (sel) {
-          sel.onchange = function () {
-            var em = sel.getAttribute('data-em');
-            msg('… بحفظ الصلاحية');
-            var txt = '✅ اتغيّرت صلاحية ' + em + ' إلى ' + gradeLabel(sel.value);
-            q('admin.setGrade', { email: em, grade: sel.value }).then(function () {
-              render(txt);
-            }).catch(function (e) { msg('⚠️ ' + e.message, false); render(); });
-          };
+              '</div></div>';
+          }).join('') || '<div class="uhint">مفيش حسابات لسه.</div>';
+
+          bind(users);
+          msg(afterMsg || '', true);
+        }).catch(function (e) {
+          $('auList').innerHTML = '<div class="uhint bad">⚠️ ' + esc(e.message || 'فشل') +
+            ' — اتأكد إن السيرفر منشور بالنسخة الجديدة.</div>';
+          msg('');
         });
-        Array.prototype.forEach.call(document.querySelectorAll('#auList [data-a]'), function (b) {
-          b.onclick = function () {
-            var em = b.getAttribute('data-em');
-            var act = b.getAttribute('data-a');
-            if (act === 'toggle') {
-              msg('… بنغيّر الحالة');
-              q('admin.setActive', { email: em, active: b.getAttribute('data-v') }).then(function () {
-                render('✅ اتغيّرت حالة ' + em);
-              }).catch(function (e) { msg('⚠️ ' + e.message, false); });
-            } else if (act === 'pass') {
-              var np = prompt('كلمة سر جديدة لـ ' + em + ' (٦ حروف على الأقل):', '');
-              if (np == null) return;
-              if (String(np).length < 6) { msg('⚠️ كلمة السر قصيرة', false); return; }
-              msg('… بحفظ كلمة السر');
-              q('admin.resetPass', { email: em, pass: np }).then(function () {
-                msg('✅ اتغيّرت كلمة سر ' + em, true);
-              }).catch(function (e) { msg('⚠️ ' + e.message, false); });
-            } else if (act === 'adm') {
-              var on = b.getAttribute('data-v') === '1';
-              if (!confirm((on ? 'تمكين' : 'إزالة') + ' صلاحية مسؤول النظام ' +
-                (on ? 'لـ ' : 'من ') + em + '؟')) return;
-              msg('… بحفظ');
-              q('admin.setAdmin', { email: em, admin: on ? '1' : '0' }).then(function () {
-                render(on ? ('✅ ' + em + ' بقى مسؤول نظام') : ('✅ اتشالت من ' + em));
-              }).catch(function (e) { msg('⚠️ ' + e.message, false); });
-            } else if (act === 'del') {
-              if (!confirm('حذف حساب ' + em + ' نهائيًا؟')) return;
-              if (!confirm('تأكيد نهائي: حذف ' + em + ' — مش هيرجع.')) return;
-              msg('… بحذف الحساب');
-              q('admin.deleteUser', { email: em }).then(function () {
-                render('✅ اتحذف ' + em);
-              }).catch(function (e) { msg('⚠️ ' + e.message, false); });
-            }
-          };
-        });
-        msg(afterMsg || (users.length ? ('👥 ' + digit(users.length) + ' حساب') : 'مفيش حسابات'), true);
-      }).catch(function (e) {
-        $('auList').innerHTML = '<div class="hint" style="color:#b3231b">⚠️ ' +
-          esc(e.message || 'فشل') + ' — راجع إن السيرفر منشور بالنسخة الجديدة.</div>';
-        msg('');
+    }
+
+    function bind(users) {
+      Array.prototype.forEach.call(document.querySelectorAll('#auList .aug'), function (sel) {
+        sel.onchange = function () {
+          var em = sel.getAttribute('data-em');
+          var txt = '✅ صلاحية ' + em + ' بقت: ' + gradeLabel(sel.value);
+          msg('… بحفظ الصلاحية');
+          q('admin.setGrade', { email: em, grade: sel.value })
+            .then(function () { render(txt); })
+            .catch(function (e) { msg('⚠️ ' + e.message, false); });
+        };
+      });
+      Array.prototype.forEach.call(document.querySelectorAll('#auList [data-a]'), function (b) {
+        b.onclick = function () {
+          var em = b.getAttribute('data-em');
+          var act = b.getAttribute('data-a');
+          if (act === 'toggle') {
+            msg('… بنغيّر الحالة');
+            q('admin.setActive', { email: em, active: b.getAttribute('data-v') })
+              .then(function () { render('✅ اتغيّرت حالة ' + em); })
+              .catch(function (e) { msg('⚠️ ' + e.message, false); });
+          } else if (act === 'adm') {
+            var on = b.getAttribute('data-v') === '1';
+            if (!confirm((on ? 'تمكين' : 'إزالة') + ' صلاحية مسؤول النظام ' +
+              (on ? 'لـ ' : 'من ') + em + '؟')) return;
+            msg('… بحفظ');
+            q('admin.setAdmin', { email: em, admin: on ? '1' : '0' })
+              .then(function () { render(on ? ('✅ ' + em + ' بقى مسؤول نظام') : ('✅ اتشالت من ' + em)); })
+              .catch(function (e) { msg('⚠️ ' + e.message, false); });
+          } else if (act === 'pass') {
+            var np = prompt('كلمة سر جديدة لـ ' + em + ' (٦ حروف على الأقل):', '');
+            if (np == null) return;
+            if (String(np).length < 6) { msg('⚠️ كلمة السر قصيرة', false); return; }
+            msg('… بحفظ كلمة السر');
+            q('admin.resetPass', { email: em, pass: np })
+              .then(function () { msg('✅ اتغيّرت كلمة سر ' + em, true); })
+              .catch(function (e) { msg('⚠️ ' + e.message, false); });
+          } else if (act === 'del') {
+            if (!confirm('حذف حساب ' + em + ' نهائيًا؟')) return;
+            if (!confirm('تأكيد نهائي: ' + em + ' مش هيرجع.')) return;
+            msg('… بحذف الحساب');
+            q('admin.deleteUser', { email: em })
+              .then(function () { render('✅ اتحذف ' + em); })
+              .catch(function (e) { msg('⚠️ ' + e.message, false); });
+          }
+        };
+      });
+      Array.prototype.forEach.call(document.querySelectorAll('#auReq [data-r]'), function (b) {
+        b.onclick = function () {
+          var em = b.getAttribute('data-em');
+          var row = b.closest('.urow');
+          var reqGrade = row ? row.getAttribute('data-g') : '';
+          var ok = b.getAttribute('data-r') === 'ok';
+          if (!ok && !confirm('رفض طلب ' + em + '؟')) return;
+          msg('… ' + (ok ? 'بسمح' : 'برفض'));
+          q(ok ? 'admin.approve' : 'admin.reject', { email: em, grade: reqGrade })
+            .then(function () {
+              render(ok ? ('✅ اتسمح لـ ' + em + ' — الحساب جاهز للدخول')
+                        : ('✅ اترفض طلب ' + em));
+            })
+            .catch(function (e) { msg('⚠️ ' + e.message, false); });
+        };
       });
     }
 
     $('auClose').onclick = closeModal;
-    $('auRefresh').onclick = render;
+    $('auRefresh').onclick = function () { render(); };
     $('auAdd').onclick = function () {
+      var name = ($('auName').value || '').trim();
       var email = ($('auEmail').value || '').trim();
       var pass = ($('auPass').value || '');
-      if (email.indexOf('@') < 0) { msg('⚠️ اكتب بريدًا صحيحًا', false); return; }
+      if (email.indexOf('@') < 0) { msg('⚠️ اكتب بريد دخول صحيح', false); return; }
       if (pass.length < 6) { msg('⚠️ كلمة السر ٦ حروف على الأقل', false); return; }
       msg('… بضيف');
-      q('admin.addUser', { email: email, grade: $('auGrade').value,
-        name: ($('auName').value || '').trim(), pass: pass }).then(function (r) {
-        $('auEmail').value = ''; $('auName').value = ''; $('auPass').value = '';
-        render('✅ اتضاف ' + (r.email || email) + ' — ' + gradeLabel(r.grade));
-      }).catch(function (e) { msg('⚠️ ' + e.message, false); });
+      q('admin.addUser', { email: email, grade: $('auGrade').value, name: name, pass: pass })
+        .then(function (r) {
+          $('auName').value = ''; $('auEmail').value = ''; $('auPass').value = '';
+          render('✅ اتضاف ' + (r.email || email) + ' — ' + gradeLabel(r.grade));
+        })
+        .catch(function (e) { msg('⚠️ ' + e.message, false); });
     };
 
     render();
   }
 
-  /* ================== أدوات بيانات المسؤول (حذف آمن) ================== */
+    /* ================== أدوات بيانات المسؤول (حذف آمن) ================== */
   function dataAdminModal() {
     if (!isAdmin()) { alert('النافذة دي للمسؤول بس.'); return; }
     var vIds = Object.keys(visitsDoc()).filter(function (k) { return (visitsDoc()[k] || []).length; });
