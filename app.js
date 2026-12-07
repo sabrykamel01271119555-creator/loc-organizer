@@ -2355,9 +2355,12 @@
     });
   }
 
-  function openModal(title, body, foot) {
+  function openModal(title, body, foot, opts) {
+    var sheet = $('modal').querySelector('.sheet');
+    if (sheet) sheet.classList.toggle('wide', !!(opts && opts.wide));
     $('modalTitle').textContent = title;
     $('modalBody').innerHTML = body;
+    $('modalBody').scrollTop = 0;
     $('modalFoot').innerHTML = foot;
     $('modal').classList.add('show');
   }
@@ -3377,39 +3380,40 @@
         'مفيش حذف بدون تأكيد.</div>' +
 
       '<div class="jfhead">🗓️ حذف زيارات</div>' +
-      '<div class="drow">' +
-        '<button class="btn primary" id="daDelAll">🗑️ حذف كل الزيارات (' + digit(vRows) + ')</button>' +
-        '<span class="dsep"></span>' +
-        '<input type="date" id="daDay" />' +
-        '<button class="btn" id="daDelDay">حذف زيارات هذا اليوم</button>' +
+      '<div class="dact">' +
+        '<button class="btn primary db" id="daDelAll">🗑️ حذف كل الزيارات (' + digit(vRows) + ')</button>' +
       '</div>' +
-      '<div class="drow" style="margin-top:6px">' +
-        '<select id="daStudent" style="flex:1 1 220px">' +
-          vIds.map(function (id) {
+      '<div class="dact">' +
+        '<input type="date" id="daDay" class="din" />' +
+        '<button class="btn db" id="daDelDay">حذف زيارات هذا اليوم</button>' +
+      '</div>' +
+      '<div class="dact">' +
+        '<select id="daStudent" class="din">' +
+          (vIds.length ? vIds.map(function (id) {
             var r = recordById(Number(id));
             return '<option value="' + id + '">' + (r ? esc(r.name) : ('#' + id)) + ' — ' +
               digit((visitsDoc()[id] || []).length) + ' زيارة</option>';
-          }).join('') +
+          }).join('') : '<option value="">لا يوجد طلبة متزارين</option>') +
         '</select>' +
-        '<button class="btn" id="daDelStudent">حذف زيارات الطالب</button>' +
+        '<button class="btn db" id="daDelStudent">حذف زيارات الطالب</button>' +
       '</div>' +
 
       '<div class="jfhead" style="margin-top:10px">🚶 الرحلات المخطّطة</div>' +
-      '<div class="drow">' +
-        '<button class="btn" id="daDelJourneys">🗑️ حذف كل الرحلات المخطّطة (' + digit(ps.journeys) + ')</button>' +
+      '<div class="dact">' +
+        '<button class="btn db" id="daDelJourneys">🗑️ حذف كل الرحلات المخطّطة (' + digit(ps.journeys) + ')</button>' +
       '</div>' +
 
       '<div class="jfhead" style="margin-top:10px">🧽 بيانات المتصفح</div>' +
-      '<div class="drow">' +
-        '<button class="btn ghost" id="daCleanLocal">مسح نسخة الزيارات والرحلات المحلية</button>' +
+      '<div class="dact">' +
+        '<button class="btn ghost db" id="daCleanLocal">مسح نسخة الزيارات والرحلات المحلية</button>' +
       '</div>' +
       '<div class="hint" style="font-size:11px;color:#6b7280;line-height:1.6;margin-top:8px">' +
         'لو الأرقام مش مظبوطة: اضغط «تحديث الأرقام» الأول. لو لسه، امسح النسخة المحلية ' +
         'وبعدها الصفحة بتقرا من الشيت بس.</div>';
 
     openModal('🧹 أدوات البيانات (مسؤول)', body,
-      '<button class="btn" id="daRefresh">🔄 تحديث الأرقام</button>' +
-      '<button class="btn ghost" id="daClose">إغلاق</button>');
+      '<button class="btn primary" id="daRefresh">🔄 تحديث الأرقام</button>' +
+      '<button class="btn ghost" id="daClose">إغلاق</button>', { wide: true });
     $('daClose').onclick = closeModal;
     $('daRefresh').onclick = function () {
       Promise.resolve(STORE.loadSheets())
@@ -5472,7 +5476,7 @@
       '<button class="btn ghost" id="tourDel">🗑️ حذف</button>' +
       '<button class="btn" id="tourGo">🚶 ابدأ الرحلة</button>' +
       '<button class="btn ghost" id="tourClose">إغلاق</button>';
-    openModal(preset.name ? ('✏️ تعديل رحلة مخطّطة — ' + preset.name) : '🚶 رحلة جديدة (مخطّطة)', body, foot);
+    openModal(preset.name ? ('✏️ تعديل رحلة مخطّطة — ' + preset.name) : '🚶 رحلة جديدة (مخطّطة)', body, foot, { wide: true });
     var sheetEl = document.querySelector('#modal .sheet');
     if (sheetEl) sheetEl.classList.add('wide');
 
