@@ -455,9 +455,30 @@
           if (!local[kind]) local[kind] = {};
           Object.keys(srv).forEach(function (k) {
             var a = srv[k], b = local[kind][k];
-            var aAt = (a && a.at) || (a && a[0] && a[0].at) || '';
-            var bAt = (b && b.at) || (b && b[0] && b[0].at) || '';
-            if (!b || aAt > bAt) { local[kind][k] = a; changed = true; }
+            if (kind === 'visits' && a && a.length) {
+              /* تواريخ الزيارات لازم تفضل YYYY-MM-DD (الشيت بيرجّع طوابع زمنية) */
+              a = a.map(function (v) {
+                var d = String((v && v.at) || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+                if (d) v.at = d[1] + '-' + d[2] + '-' + d[3];
+                return v;
+              });
+            }
+            if (kind === 'visits' && Array.isArray(a)) {
+              /* دمج الزيارات (اتحاد) بدل الاستبدال: أي زيارة من السيرفر بتتضاف من غير ما نمسح المحلية */
+              var merged = (b || []).slice();
+              var seen = {};
+              merged.forEach(function (v) { seen[String(v.at) + '|' + String(v.by || '')] = true; });
+              a.forEach(function (v) {
+                var key = String(v.at) + '|' + String(v.by || '');
+                if (!seen[key]) { seen[key] = true; merged.push(v); changed = true; }
+              });
+              merged.sort(function (x, y) { return String(y.at).localeCompare(String(x.at)); });
+              local[kind][k] = merged;
+            } else {
+              var aAt = (a && a.at) || (a && a[0] && a[0].at) || '';
+              var bAt = (b && b.at) || (b && b[0] && b[0].at) || '';
+              if (!b || aAt > bAt) { local[kind][k] = a; changed = true; }
+            }
           });
         });
         if (res.journeys) { state.journeys = res.journeys; local.journeys = res.journeys; syncJourneysUI(); }
@@ -4118,8 +4139,11 @@
   }
 
   function parseISODate(s) {
-    var m = String(s || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
-    return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null;
+    /* يقبل YYYY-MM-DD وكمان الطوابع الزمنية اللي Sheets بيرجّعها (2026-12-07T00:00:00.000Z) */
+    var m = String(s || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (m) return new Date(+m[1], +m[2] - 1, +m[3]);
+    m = String(s || '').match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+    return m ? new Date(+m[3], +m[2] - 1, +m[1]) : null;
   }
 
   function monthsSince(iso) {
@@ -4127,6 +4151,7 @@
     if (!d) return null;
     var now = new Date();
     var days = (now - d) / 86400000;
+    if (days < 0) days = 0;          /* تاريخ في المستقبل = زيارة الشهر ده */
     return Math.floor(days / 30.44);
   }
 
@@ -6919,6 +6944,21 @@
         t('dashboard modal renders KPIs', document.querySelectorAll('.dkpi').length >= 6);
         t('dashboard renders bars', document.querySelectorAll('.dbar').length >= 5);
         t('dashboard shows month columns', document.querySelectorAll('.dcol').length === 12);
+        /* تواريخ الشيت بترجع طوابع زمنية: لازم تتقرا صح وتتحسب «أقل من شهر» */
+        t('sheet timestamp dates parse to a visit month',
+          S.monthsSince('2026-12-07T00:00:00.000Z') === 0 &&
+          S.monthsSince('2026-12-07') === 0);
+        t('future visit date is treated as this month',
+          S.monthsSince('2099-01-01') === 0);
+        (function () {
+          var dc2 = S.dashCompute([
+            { id: 1, zone: 'أ', grade: 2, visitCount: 1, monthsSinceVisit: 0, lastVisit: '2026-12-07', visits: [{ at: '2026-12-07', by: 'x' }] },
+            { id: 2, zone: 'أ', grade: 2, visitCount: 1, monthsSinceVisit: 0, lastVisit: '2026-12-07', visits: [{ at: '2026-12-07', by: 'x' }] },
+            { id: 3, zone: 'ب', grade: 2, visitCount: 0, monthsSinceVisit: null, visits: [] }
+          ]);
+          t('stats band counts visits inside the month', dc2.bands.lt1 === 2 && dc2.bands.m1_2 === 0 &&
+            dc2.visited === 2 && dc2.never === 1, JSON.stringify(dc2.bands));
+        })();
         closeModal();
 
         /* الرحلات المحفوظة: ترقيم الاسم (التاريخ_الرقم) وعدّاد الزر */
