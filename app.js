@@ -5504,6 +5504,9 @@
           '<div class="t2map" id="t2map"></div>' +
           '<div class="t2sum" id="t2sum"></div>' +
           '<ol class="t2journey" id="t2journey"></ol>' +
+          '<div class="hint" style="font-size:11px">' +
+            '✕ يشيل الطالب من القائمة — وبعد «حفظ الرحلة» بيتشال من الرحلة المحفوظة كمان ' +
+            '(مسموح طول ما الرحلة مخطّطة، قبل «تمت»).</div>' +
           '<div class="t2links" id="t2links"></div>' +
           '<div class="t2foot">' +
             '<button class="btn primary" id="t2gen">🗺️ توليد رابط الرحلة</button>' +
@@ -5822,6 +5825,13 @@
           journeysWindow(name);
           var line1 = '✅ تم حفظ الرحلة «' + name + '»';
           var line2 = digit(nStudents) + ' طالب · ' + fmtDMY(date) + ' · ' + servants;
+          /* اتغيّر عدد الطلبة؟ نوضّح للمستخدم */
+          var before = (preset.ids || []).length;
+          if (preset.name && before !== nStudents) {
+            line2 += nStudents < before
+              ? ' — اتشال ' + digit(before - nStudents) + ' طالب من الرحلة'
+              : ' — اتضاف ' + digit(nStudents - before) + ' طالب للرحلة';
+          }
           var line3 = res.local
             ? 'الحفظ على المتصفح بس (مفيش اتصال بالشيت).'
             : 'اتسجلت في الشيت — موجودة في المنسدلة باسم: ' + name;
