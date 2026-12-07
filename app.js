@@ -1336,8 +1336,14 @@
     var el = document.getElementById('fBuild');
     if (!el) return;
     var b = window.LOCORG_BUILD || '';
+    var pv = '';
+    try {
+      var sc = document.querySelector('script[src*="app.js"]');
+      var mm = sc && /[?&]v=(\d+)/.exec(sc.getAttribute('src') || '');
+      if (mm) pv = ' · صفحات v' + mm[1];
+    } catch (e) {}
     var srv = state.srvVersion ? (' · سيرفر ' + state.srvVersion) : '';
-    el.textContent = 'نسخة التطبيق ' + b + srv;
+    el.textContent = 'نسخة التطبيق ' + b + pv + srv;
     el.title = 'نسخة المتصفح: ' + b + (srv ? (' · نسخة السيرفر: ' + srv) : '');
   }
 
@@ -3112,7 +3118,7 @@
       total: records.length, visited: 0, never: 0, old6: 0, old12: 0,
       visits: 0, sumMonths: 0, withMonths: 0,
       bands: { lt1: 0, m1_2: 0, m3_5: 0, m6_11: 0, m12: 0 },
-      zones: {}, visitors: {}, grades: {}, monthly: {}, lastVisit: ''
+      zones: {}, visitors: {}, visitorLast: {}, grades: {}, monthly: {}, lastVisit: ''
     };
     lastMonths(12).forEach(function (k) { st.monthly[k] = 0; });
 
@@ -3137,9 +3143,10 @@
         (r.visits || []).forEach(function (v) {
           var k = monthKey(v.at);
           if (st.monthly[k] != null) st.monthly[k]++;
-          String(v.by || '').split(/[,،\/]+/).forEach(function (nm) {
-            nm = nm.trim();
-            if (nm) st.visitors[nm] = (st.visitors[nm] || 0) + 1;
+          splitNames(v.by).forEach(function (nm) {
+            st.visitors[nm] = (st.visitors[nm] || 0) + 1;
+            var vv = st.visitorLast[nm] || '';
+            if (String(v.at) > vv) st.visitorLast[nm] = String(v.at);
           });
         });
       }
@@ -3246,13 +3253,23 @@
           digit(z.v.never) + ' لم يُزَر</div>';
       }).join('') + '</div>';
 
-    /* أفضل الزوار */
+    /* الخدام: كل اسم في خانة الزوار بيتحسب لوحده */
     var tops = Object.keys(st.visitors).map(function (n) { return { n: n, c: st.visitors[n] }; })
-      .sort(function (a, b) { return b.c - a.c; }).slice(0, 8);
-    h += '<h4>أكتر الزوار</h4>';
-    h += tops.length ? '<div class="dchips">' + tops.map(function (t, i) {
-      return '<span class="dtag"><b>' + digit(i + 1) + '</b> ' + esc(t.n) + ' <i>' + digit(t.c) + ' زيارة</i></span>';
-    }).join('') + '</div>' : '<div class="empty">لا توجد زيارات مسجّلة حتى الآن.</div>';
+      .sort(function (a, b) { return b.c - a.c || String(a.n).localeCompare(String(b.n)); });
+    var allVisits = 0;
+    Object.keys(st.visitors).forEach(function (n) { allVisits += st.visitors[n]; });
+    h += '<h4>الخدام (كل اسم لوحده) — ' + digit(tops.length) + ' اسم · ' +
+      digit(allVisits) + ' مشاركة في زيارة</h4>';
+    h += tops.length
+      ? '<div class="famlist" style="max-height:260px"><table class="famtbl dash-tbl">' +
+        '<thead><tr><th>#</th><th>الاسم</th><th>مرات</th><th>النسبة</th><th>آخر زيارة</th></tr></thead><tbody>' +
+        tops.map(function (t, i) {
+          return '<tr><td>' + digit(i + 1) + '</td><td><b>' + esc(t.n) + '</b></td>' +
+            '<td>' + digit(t.c) + '</td>' +
+            '<td>' + digit(pct(t.c, allVisits)) + '٪</td>' +
+            '<td>' + (st.visitorLast[t.n] ? fmtDMY(st.visitorLast[t.n]) : '—') + '</td></tr>';
+        }).join('') + '</tbody></table></div>'
+      : '<div class="empty">لا توجد زيارات مسجّلة حتى الآن.</div>';
 
     /* نحتاج زيارة */
     var need = recs.filter(function (r) { return !r.visitCount || r.monthsSinceVisit == null || r.monthsSinceVisit >= 6; })
@@ -4083,10 +4100,12 @@
     var bar = $('visitbar');
     if (!bar) return;
     var recs = state.records;
-    var counts = { never: 0, '2': 0, '3': 0, '4': 0, '6': 0, '12': 0 };
+    var counts = { never: 0, lt2: 0, '2': 0, '4': 0, '6': 0, lt12: 0 };
     recs.forEach(function (r) {
       if (r.monthsSinceVisit == null) { counts.never++; return; }
-      ['2', '3', '4', '6', '12'].forEach(function (k) {
+      if (r.monthsSinceVisit < 2) counts.lt2++;
+      if (r.monthsSinceVisit <= 12) counts.lt12++;
+      ['2', '4', '6'].forEach(function (k) {
         if (r.monthsSinceVisit >= Number(k)) counts[k]++;
       });
     });
@@ -4122,13 +4141,14 @@
   /* ------------------------------------------------------------------ */
   /* 11.h) سجل الزيارات (مين زار الطالب، إمتى، وملاحظات)                  */
   /* ------------------------------------------------------------------ */
+  /* ترتيب فلاتر الزيارات: الكل → أقل من شهرين → أكثر من شهرين → ٤ → ٦ → سنة → لم يُزَر */
   var VISIT_MONTHS = [
-    { k: 'never', t: 'لم يُزَر أبدًا' },
+    { k: 'lt2', t: 'أقل من شهرين' },
     { k: '2', t: 'أكثر من شهرين' },
-    { k: '3', t: 'أكثر من ٣ شهور' },
     { k: '4', t: 'أكثر من ٤ شهور' },
     { k: '6', t: 'أكثر من ٦ شهور' },
-    { k: '12', t: 'أكثر من سنة' }
+    { k: 'lt12', t: 'أقل من سنة' },
+    { k: 'never', t: 'لم يُزَر أبدًا' }
   ];
 
   /* ================================================================== */
@@ -4478,10 +4498,20 @@
     }
   };
 
+  /* أسماء الخدام: كل اسم بيتحسب لوحده (فاصلة، شرطة، سطر جديد، أو «و») */
+  function splitNames(txt) {
+    return String(txt || '')
+      .split(/[,،\/\n;]+|\s+و\s+/)
+      .map(function (x) { return x.replace(/\s+/g, ' ').trim(); })
+      .filter(function (x) { return x && x.length > 1; });
+  }
+
   function visitFilterMatch(r, key) {
     if (!key) return true;
     var m = r.monthsSinceVisit;
     if (key === 'never') return m == null;
+    if (key === 'lt2') return m != null && m < 2;
+    if (key === 'lt12') return m != null && m <= 12;
     var n = Number(key);
     if (!n) return true;
     return m != null && m >= n;
