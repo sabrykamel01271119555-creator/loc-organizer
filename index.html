@@ -209,6 +209,9 @@
   .t2journey.jsaved li .ph{margin-inline-start:auto; padding-inline-start:8px}
   .jform{display:flex; flex-direction:column; gap:8px}
   .jwin{display:flex; flex-direction:column; gap:8px}
+  .drow{display:flex; align-items:center; gap:6px; flex-wrap:wrap}
+  .drow input[type=date],.drow select{padding:6px 8px; border:1px solid var(--line); border-radius:8px; font:inherit; font-size:12px; background:#fff}
+  .dsep{flex:1 1 auto}
   .jnselrow{display:flex; align-items:center; gap:8px; background:#f1f5fb; border:1px solid var(--line);
     border-radius:10px; padding:7px 9px}
   .jnselrow label{font-size:12px; font-weight:700; color:#243b6b; flex:0 0 auto}
@@ -789,6 +792,7 @@
       <div class="hgroup admin" data-g="admin" id="adminGroup">
         <span class="glabel">المسؤول</span>
         <button class="btn" id="btnGeocode" title="تحديد مواقع الطلبة تلقائيًا من العنوان عبر Google Geocoding">🎯 تحديد تلقائي</button>
+        <button class="btn" id="btnDataAdmin" title="حذف الزيارات/الرحلات بأمان (مسؤول)">🧹 البيانات</button>
         <button class="btn primary" id="btnSettings">⚙️ الإعدادات</button>
         <button class="btn ghost" id="btnLogout" title="خروج ودخول بحساب صف آخر">🚪 خروج</button>
       </div>
@@ -917,10 +921,10 @@
 </div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script src="config.js?v=30"></script>
-<script src="data.js?v=30"></script>
-<script src="auth.js?v=30"></script>
-<script src="app.js?v=30"></script>
+<script src="config.js?v=31"></script>
+<script src="data.js?v=31"></script>
+<script src="auth.js?v=31"></script>
+<script src="app.js?v=31"></script>
 <script>
 /* لو صفحة HTML قديمة محفوظة في الكاش: نعيد التحميل مرة واحدة بعنوان جديد */
 setTimeout(function () {

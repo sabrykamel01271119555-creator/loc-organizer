@@ -476,18 +476,26 @@
               a = a.map(function (v) { if (v) v.at = dayOf(v.at); return v; });
             }
             if (kind === 'visits' && Array.isArray(a)) {
-              /* اتحاد + إزالة التكرار: زيارة واحدة لكل (يوم + خدام) */
+              /* الشيت هو المرجع: بناخد زياراته، ونحتفظ بزيارة محلية بس لو
+                 لسه «معلّقة» (اتسجلت ولسه مااتأكدتش على السيرفر) */
               var merged = [], seen = {};
-              var pushV = function (v) {
+              var pushV = function (v, fromServer) {
                 if (!v) return;
                 v.at = dayOf(v.at);
                 var key = String(v.at) + '|' + String(v.by || '').trim();
                 if (seen[key]) return;
                 seen[key] = true;
+                if (fromServer) { v.pending = false; }
                 merged.push(v);
               };
-              (b || []).forEach(pushV);
-              a.forEach(function (v) { pushV(v); });
+              a.forEach(function (v) { pushV(v, true); });
+              var now2 = Date.now();
+              (b || []).forEach(function (v) {
+                if (!v || !v.pending) return;                 /* مش معلّقة = نسخة قديمة/محذوفة */
+                var t2 = Date.parse(v.addedAt || '') || 0;
+                if (now2 - t2 > 24 * 3600 * 1000) return;      /* معلّقة قديمة قوي */
+                pushV(v, false);
+              });
               merged.sort(function (x, y) { return String(y.at).localeCompare(String(x.at)); });
               if (!b || merged.length !== (b || []).length) changed = true;
               local[kind][k] = merged;
@@ -3333,6 +3341,140 @@
     return n;
   }
 
+  /* ================== أدوات بيانات المسؤول (حذف آمن) ================== */
+  function dataAdminModal() {
+    if (!isAdmin()) { alert('النافذة دي للمسؤول بس.'); return; }
+    var vIds = Object.keys(visitsDoc()).filter(function (k) { return (visitsDoc()[k] || []).length; });
+    var vRows = 0;
+    vIds.forEach(function (k) { vRows += (visitsDoc()[k] || []).length; });
+    var ps = plannedStats();
+    var body =
+      '<div class="stat">' +
+        '<div><b>' + digit(vRows) + '</b>صف زيارة</div>' +
+        '<div><b>' + digit(vIds.length) + '</b>طالب متزار</div>' +
+        '<div><b>' + digit(ps.journeys) + '</b>رحلة مخطّطة</div>' +
+        '<div><b>' + digit(state.records.length) + '</b>طالب في الكشف</div>' +
+      '</div>' +
+      '<div class="hint" style="font-size:11.5px;line-height:1.7;margin-bottom:10px">' +
+        'كل حذف هنا بيتم على <b>الشيت</b> كمان (تحت قفل) وبيتسجل في تاب <b>audit</b> باسمك. ' +
+        'مفيش حذف بدون تأكيد.</div>' +
+
+      '<div class="jfhead">🗓️ حذف زيارات</div>' +
+      '<div class="drow">' +
+        '<button class="btn primary" id="daDelAll">🗑️ حذف كل الزيارات (' + digit(vRows) + ')</button>' +
+        '<span class="dsep"></span>' +
+        '<input type="date" id="daDay" />' +
+        '<button class="btn" id="daDelDay">حذف زيارات هذا اليوم</button>' +
+      '</div>' +
+      '<div class="drow" style="margin-top:6px">' +
+        '<select id="daStudent" style="flex:1 1 220px">' +
+          vIds.map(function (id) {
+            var r = recordById(Number(id));
+            return '<option value="' + id + '">' + (r ? esc(r.name) : ('#' + id)) + ' — ' +
+              digit((visitsDoc()[id] || []).length) + ' زيارة</option>';
+          }).join('') +
+        '</select>' +
+        '<button class="btn" id="daDelStudent">حذف زيارات الطالب</button>' +
+      '</div>' +
+
+      '<div class="jfhead" style="margin-top:10px">🚶 الرحلات المخطّطة</div>' +
+      '<div class="drow">' +
+        '<button class="btn" id="daDelJourneys">🗑️ حذف كل الرحلات المخطّطة (' + digit(ps.journeys) + ')</button>' +
+      '</div>' +
+
+      '<div class="jfhead" style="margin-top:10px">🧽 بيانات المتصفح</div>' +
+      '<div class="drow">' +
+        '<button class="btn ghost" id="daCleanLocal">مسح نسخة الزيارات والرحلات المحلية</button>' +
+      '</div>' +
+      '<div class="hint" style="font-size:11px;color:#6b7280;line-height:1.6;margin-top:8px">' +
+        'لو الأرقام مش مظبوطة: اضغط «تحديث الأرقام» الأول. لو لسه، امسح النسخة المحلية ' +
+        'وبعدها الصفحة بتقرا من الشيت بس.</div>';
+
+    openModal('🧹 أدوات البيانات (مسؤول)', body,
+      '<button class="btn" id="daRefresh">🔄 تحديث الأرقام</button>' +
+      '<button class="btn ghost" id="daClose">إغلاق</button>');
+    $('daClose').onclick = closeModal;
+    $('daRefresh').onclick = function () {
+      Promise.resolve(STORE.loadSheets())
+        .then(function () { return JOURNEYS.reload(); })
+        .then(function () { buildRecords(); applyFilter(); dataAdminModal(); });
+    };
+    if ($('daDay')) $('daDay').value = todayISO();
+
+    function run(label, fn) {
+      if (!confirm(label + '\n\nمتأكد؟ ده حذف نهائي على الشيت.')) return;
+      if (!confirm('تأكيد نهائي: ' + label)) return;
+      showBanner('… جارٍ التنفيذ');
+      Promise.resolve(fn()).then(function (res) {
+        return STORE.loadSheets().then(function () { return JOURNEYS.reload(); });
+      }).then(function () {
+        buildRecords();
+        buildStatusChips();
+        buildVisitChips();
+        applyFilter();
+        dataAdminModal();
+        showBanner('✅ تم: ' + label);
+      }).catch(function (e) {
+        showBanner('⚠️ ' + ((e && e.message) || 'فشل'));
+      });
+    }
+    function post(action, extra) {
+      if (!API.enabled()) return Promise.reject(new Error('مفيش اتصال بالشيت'));
+      var payload = API.authParams();
+      payload.action = action;
+      Object.keys(extra || {}).forEach(function (k) { payload[k] = extra[k]; });
+      return API.post(payload);
+    }
+
+    $('daDelAll').onclick = function () {
+      run('حذف كل الزيارات', function () {
+        return post('admin.visitsPurge', { scope: 'all' }).then(function () {
+          visitsDoc();
+          STORE.doc.visits = {};
+          STORE.persist();
+        });
+      });
+    };
+    $('daDelDay').onclick = function () {
+      var day = $('daDay').value || todayISO();
+      run('حذف زيارات يوم ' + fmtDMY(day), function () {
+        return post('admin.visitsPurge', { scope: 'day', day: day });
+      });
+    };
+    $('daDelStudent').onclick = function () {
+      var id = Number($('daStudent').value);
+      var r = recordById(id);
+      run('حذف زيارات ' + (r ? r.name : id), function () {
+        return post('admin.visitsPurge', { scope: 'student', id: id });
+      });
+    };
+    $('daDelJourneys').onclick = function () {
+      run('حذف كل الرحلات المخطّطة', function () {
+        return post('admin.journeysPurge', { scope: 'planned' });
+      });
+    };
+    $('daCleanLocal').onclick = function () {
+      if (!confirm('مسح نسخة الزيارات والرحلات المحلية من المتصفح؟ البيانات على الشيت مش هتتأثر.')) return;
+      try {
+        var d = loadJSON(LS_PLACES, {}) || {};
+        d.visits = {};
+        d.journeys = [];
+        saveJSON(LS_PLACES, d);
+        STORE.doc.visits = {};
+        state.journeys = [];
+        syncJourneysUI();
+      } catch (e) {}
+      showBanner('🧽 اتمسحت النسخة المحلية — بنقرا من الشيت');
+      Promise.resolve(STORE.loadSheets()).then(function () {
+        return JOURNEYS.reload();
+      }).then(function () {
+        buildRecords();
+        applyFilter();
+        dataAdminModal();
+      });
+    };
+  }
+
   function settingsModal() {
     var fixed = state.records.filter(function (r) { return r.fixed; }).length;
     var body =
@@ -4278,11 +4420,12 @@
       var doc = visitsDoc();
       var arr = doc[id] || (doc[id] = []);
       arr.push({
-        at: (v && v.at) || todayISO(),
+        at: dayOf((v && v.at) || todayISO()),
         by: String((v && v.by) || '').trim(),
         notes: String((v && v.notes) || '').trim(),
         user: (state.auth && state.auth.user) || '',
-        addedAt: new Date().toISOString()
+        addedAt: new Date().toISOString(),
+        pending: true
       });
       STORE.persist();
       return arr.length;
@@ -4290,10 +4433,23 @@
     remove: function (id, at) {
       var doc = visitsDoc();
       if (!doc[id]) return false;
-      var before = doc[id].length;
-      doc[id] = doc[id].filter(function (x) { return x.at !== at; });
+      var day = dayOf(at);
+      var beforeArr = doc[id].slice();
+      var victim = beforeArr.filter(function (x) { return dayOf(x.at) === day; }).pop();
+      doc[id] = beforeArr.filter(function (x) { return dayOf(x.at) !== day; });
       if (!doc[id].length) delete doc[id];
       STORE.persist();
+      /* على الشيت: الحذف لازم يتم هناك كمان */
+      if (API.enabled()) {
+        var payload = API.authParams();
+        payload.action = 'deleteVisit';
+        payload.id = id;
+        payload.day = day;
+        payload.by = (victim && victim.by) || '';
+        API.post(payload).then(function () { return STORE.loadSheets(); })
+          .then(function () { buildRecords(); applyFilter(); })
+          .catch(function () {});
+      }
       return doc[id] ? doc[id].length : 0;
     },
     /* كل الأسماء التي زارت قبل هكذا (لاقتراحات الإدخال) */
@@ -5906,6 +6062,7 @@
     };
     $('btnExport').onclick = exportModal;
     $('btnSettings').onclick = settingsModal;
+    if ($('btnDataAdmin')) $('btnDataAdmin').onclick = dataAdminModal;
     if ($('btnGeocode')) $('btnGeocode').onclick = function () { GEOCODE.run(); };
     if ($('btnFold')) {
       $('btnFold').onclick = function () {
@@ -6361,6 +6518,7 @@
       fmtDist: fmtDist, fmtMins: fmtMins,
       JOURNEYS: JOURNEYS, syncJourneysUI: syncJourneysUI, fmtDMY: fmtDMY,
       journeysWindow: journeysWindow, completeJourneyModal: completeJourneyModal, journeyStudentsModal: journeyStudentsModal,
+      dataAdminModal: dataAdminModal, plannedStats: plannedStats,
       checkServerVersion: checkServerVersion,
       journeysModal: journeysModal
     };
