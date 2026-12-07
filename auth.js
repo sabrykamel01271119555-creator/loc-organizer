@@ -121,6 +121,8 @@
     var s = {
       user: data.email, email: data.email, grade: Number(data.grade),
       label: data.label || ('صف ' + data.grade), token: data.token, exp: data.exp,
+      admin: (data.admin === true || data.admin === 1 || data.admin === '1' ||
+        (data.admin === undefined ? Number(data.grade) === 0 : false)),
       via: 'google', at: new Date().toISOString()
     };
     set(s);

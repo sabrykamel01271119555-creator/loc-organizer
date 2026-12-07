@@ -239,7 +239,7 @@
   /*      كل تعديل (إحداثيات / اعتماد / ملاحظة) بيتسجل هنا، وبيتحفظ في     */
   /*      المتصفح دايمًا + في الملف locations.json لما التطبيق يعمل على    */
   /*      السيرفر المحلي (node serve.js).                                  */
-  window.LOCORG_BUILD = '2026-12-07.4';
+  window.LOCORG_BUILD = '2026-12-07.5';
 
   /* ------------------------------------------------------------------ */
   function nowISO() { return new Date().toISOString(); }
@@ -1361,6 +1361,18 @@
       var srv = String(res.version || '');
       state.srvVersion = srv;
       state.srvFeatures = Array.isArray(res.features) ? res.features.slice() : [];
+      if (res.admin !== undefined) {
+        state.srvAdmin = res.admin === true;
+        try {
+          var sess0 = (window.LOCORG_AUTH && window.LOCORG_AUTH.get()) || null;
+          if (sess0 && window.LOCORG_AUTH && window.LOCORG_AUTH.set) {
+            sess0.admin = state.srvAdmin;
+            window.LOCORG_AUTH.set(sess0);
+          }
+        } catch (e) {}
+        if (state.auth) state.auth.admin = state.srvAdmin;
+        try { syncRoleUI(); } catch (e) {}
+      }
       showBuildStamp();
       state.srvCheckedAt = new Date().toISOString();
       var want = String(((window.LOCORG_CONFIG || {}).appVersion) || '');
@@ -1433,6 +1445,7 @@
   /* ---- شرائح الصفوف ---- */
   function gradeLabel(g) {
     var names = { 1: 'الأول', 2: 'الثاني', 3: 'الثالث', 4: 'الرابع', 5: 'الخامس', 6: 'السادس' };
+    if (Number(g) === 0) return 'كل الصفوف (مشاهدة)';
     return names[g] ? 'ص' + digit(g) + ' ' + names[g] : 'صف ' + digit(g || 0);
   }
   function buildGradeChips() {
@@ -2642,9 +2655,13 @@
   /* ------------------------------------------------------------------ */
   /* 11.i) إدارة المستخدمين + رفع ملف صف إلى Google Sheets (مسؤول)        */
   /* ------------------------------------------------------------------ */
+  /* مسؤول النظام = مالك السكربت (بيرجّع admin=true من السيرفر).
+     الصف ٠ لوحده = بيشوف كل الصفوف، مش مسؤول. */
   function isAdmin() {
     var sess = (window.LOCORG_AUTH && window.LOCORG_AUTH.get()) || state.auth || {};
-    return Number(sess.grade) === 0;
+    if (sess.admin === true || sess.admin === 1 || sess.admin === '1') return true;
+    if (sess.admin === false || sess.admin === 0 || sess.admin === '0') return false;
+    return Number(sess.grade) === 0;   /* وضع محلي/قديم بدون علم */
   }
 
   function cloudSetupBlock() {
@@ -3394,10 +3411,12 @@
   function usersAdminModal() {
     if (!isAdmin()) { alert('النافذة دي للمسؤول بس.'); return; }
     var body =
-      '<div class="hint" style="font-size:11.5px;line-height:1.7;margin-bottom:10px">' +
-        'من هنا تتحكم في كل الحسابات: تفعيل/إيقاف، تغيير الصلاحية (الصف)، ' +
-        'تعيين كلمة سر جديدة، أو حذف الحساب. كل تغيير بيتم على الشيت وبيتسجل في ' +
-        'تاب <b>audit</b> باسمك. حسابك أنت مايتحذفش، وآخر مسؤول مايتغيّرش.' +
+      '<div class="hint" style="font-size:11.5px;line-height:1.75;margin-bottom:10px">' +
+        '<b>الصلاحية (الصف)</b>: ص١..ص٦ = بيشوف طلبة صفه بس، و<b>«كل الصفوف (مشاهدة)»</b> = ' +
+        'بيشوف بيانات كل الصفوف للمشاهدة والتقارير.<br>' +
+        '<b>مسؤول النظام</b>: صلاحية إدارة لوحدها — تعديل الحسابات وحذف البيانات. ' +
+        'أنت بس اللي عندك الصلاحية دي (مالك السكربت)، وتقدر تديها لحد أو تشيلها منه.<br>' +
+        'كل تغيير بيتم على الشيت وبيتسجل في تاب <b>audit</b> باسمك.' +
       '</div>' +
       '<div id="auMsg" class="hint" style="color:#0b6b2f;font-weight:600;min-height:16px"></div>' +
       '<div id="auList"><div class="hint">… بجيب المستخدمين</div></div>' +
@@ -3443,7 +3462,8 @@
         var me = String((API.account() || {}).email || '').toLowerCase();
         $('auList').innerHTML =
           '<table class="famtbl dash-tbl" style="width:100%"><thead><tr>' +
-          '<th>البريد</th><th>الاسم</th><th>الصلاحية</th><th>الحالة</th><th>إجراءات</th>' +
+          '<th>البريد</th><th>الاسم</th><th>الصلاحية (الصف)</th><th>مسؤول النظام</th>' +
+          '<th>الحالة</th><th>إجراءات</th>' +
           '</tr></thead><tbody>' +
           users.map(function (u) {
             var em = String(u.email || '');
@@ -3453,6 +3473,11 @@
                 (isMe ? ' <b style="color:#0b6b2f">(أنت)</b>' : '') + '</td>' +
               '<td>' + esc(u.name || '—') + '</td>' +
               '<td><select class="aug" data-em="' + esc(em) + '">' + gradeOptions(u.grade) + '</select></td>' +
+              '<td>' + (u.admin
+                ? '<b style="color:#0b6b2f">✅ مسؤول</b> <button class="btn sm ghost" data-a="adm" data-em="' +
+                  esc(em) + '" data-v="0"' + (isMe ? ' disabled title="مش ممكن تشيلها من حسابك"' : '') + '>إزالة</button>'
+                : '<button class="btn sm" data-a="adm" data-em="' + esc(em) + '" data-v="1">تمكين</button>') +
+              '</td>' +
               '<td>' + (u.active ? '✅ مفعّل' : '⛔ موقوف') + '</td>' +
               '<td class="auacts">' +
                 '<button class="btn sm" data-a="toggle" data-em="' + esc(em) + '" data-v="' + (u.active ? '0' : '1') + '">' +
@@ -3488,6 +3513,14 @@
               msg('… بحفظ كلمة السر');
               q('admin.resetPass', { email: em, pass: np }).then(function () {
                 msg('✅ اتغيّرت كلمة سر ' + em, true);
+              }).catch(function (e) { msg('⚠️ ' + e.message, false); });
+            } else if (act === 'adm') {
+              var on = b.getAttribute('data-v') === '1';
+              if (!confirm((on ? 'تمكين' : 'إزالة') + ' صلاحية مسؤول النظام ' +
+                (on ? 'لـ ' : 'من ') + em + '؟')) return;
+              msg('… بحفظ');
+              q('admin.setAdmin', { email: em, admin: on ? '1' : '0' }).then(function () {
+                render(on ? ('✅ ' + em + ' بقى مسؤول نظام') : ('✅ اتشالت من ' + em));
               }).catch(function (e) { msg('⚠️ ' + e.message, false); });
             } else if (act === 'del') {
               if (!confirm('حذف حساب ' + em + ' نهائيًا؟')) return;
