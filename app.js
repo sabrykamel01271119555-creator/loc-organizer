@@ -390,6 +390,8 @@
       var d = loadJSON(LS_PLACES, null);
       if (d && d.places && typeof d.places === 'object') this.doc = d;
       if (!this.doc.places) this.doc.places = {};
+      /* الرحلات المحفوظة محليًا (وضع بلا شيت) */
+      if (d && Array.isArray(d.journeys)) state.journeys = d.journeys;
       /* ترحيل المواقع القديمة (id -> [lat,lng]) لو موجودة */
       var legacy = loadJSON(LS_POS, null);
       if (legacy) {
@@ -3935,14 +3937,30 @@
     },
     count: function () { return (state.journeys || []).length; },
 
+    /* حفظ الرحلات في المتصفح (وضع بلا شيت) */
+    _persistLocal: function () {
+      try {
+        STORE.doc.journeys = (state.journeys || []).slice();
+        saveJSON(LS_PLACES, STORE.doc);
+      } catch (e) {}
+    },
+
     reload: function () {
       var params = API.authParams();
       params.action = 'state';
       return API.get(params).then(function (res) {
-        if (res && res.ok && res.journeys) state.journeys = res.journeys;
+        if (res && res.ok && res.journeys) {
+          state.journeys = res.journeys;
+          JOURNEYS._reloadOk = true;
+        } else {
+          JOURNEYS._reloadOk = false;
+        }
         syncJourneysUI();
         return state.journeys;
-      }).catch(function () { return state.journeys; });
+      }).catch(function () {
+        JOURNEYS._reloadOk = false;
+        return state.journeys;
+      });
     },
 
     save: function (obj) {
@@ -3959,11 +3977,17 @@
       var local = (state.journeys || []).filter(function (j) {
         return j.name !== payload.name && j.name !== oldName;
       });
-      local.push({ name: payload.name, date: payload.date, servants: payload.servants,
+      var mirrored = { name: payload.name, date: payload.date, servants: payload.servants,
         ids: payload.ids.slice(), status: payload.status, note: payload.note,
-        at: nowISO(), by: (state.auth && state.auth.email) || '' });
+        at: nowISO(), by: (state.auth && state.auth.email) || '' };
+      local.push(mirrored);
       state.journeys = local;
       syncJourneysUI();
+      /* بلا شيت: بنحفظ محليًا وبس (قائمة الرحلات بتتخزن في localStorage) */
+      if (!API.enabled()) {
+        JOURNEYS._persistLocal();
+        return Promise.resolve({ ok: true, local: true, name: payload.name });
+      }
       return API.post(payload).then(function () {
         /* تغيير الاسم: نحذف الصف القديم بعد ما الجديد اتكتب */
         if (!oldName) return;
@@ -3972,17 +3996,29 @@
         del.name = oldName;
         return API.post(del);
       }).then(function () {
+        /* الرد opaque — لازم نتأكد من الشيت نفسه إن الرحلة اتكتبت */
         return JOURNEYS.reload();
+      }).then(function (list) {
+        var reached = JOURNEYS._reloadOk === true;
+        var got = reached && (list || []).some(function (j) { return j && j.name === payload.name; });
+        if (!got) mirrored.local = true;   /* مش متأكدين إنها اتكتبت في الشيت */
+        return { ok: got, local: !got, unverified: !reached, name: payload.name };
+      }).catch(function (e) {
+        return { ok: false, local: true, unverified: true, name: payload.name,
+          error: (e && e.message) || 'خطأ في الاتصال' };
       });
     },
 
     remove: function (name) {
       state.journeys = (state.journeys || []).filter(function (j) { return j.name !== name; });
       syncJourneysUI();
+      JOURNEYS._persistLocal();
+      if (!API.enabled()) return Promise.resolve({ ok: true, local: true, name: name });
       var payload = API.authParams();
       payload.action = 'deleteJourney';
       payload.name = name;
-      return API.post(payload).then(function () { return JOURNEYS.reload(); });
+      return API.post(payload).then(function () { return JOURNEYS.reload(); })
+        .catch(function () { return { ok: false, local: true }; });
     },
 
     /* إتمام الرحلة: زيارة لكل طالب بنفس تاريخ الرحلة ونفس الخدام، ثم إزالة الرحلة */
@@ -4019,6 +4055,7 @@
       if (!API.enabled()) {
         state.journeys = (state.journeys || []).filter(function (x) { return x.name !== name; });
         syncJourneysUI();
+        JOURNEYS._persistLocal();
         return Promise.resolve({ ok: true, local: true, visited: ids.length,
           added: added.length, date: when, servants: servants });
       }
@@ -5093,9 +5130,9 @@
       '</div>';
     var foot =
       '<button class="btn primary" id="t2save">💾 حفظ الرحلة</button>' +
-      (preset.name ? '<button class="btn primary" id="tourDone">✓ تمت (تسجيل زيارات)</button>' +
-        '<button class="btn" id="tourWho">👥 الطلبة</button>' +
-        '<button class="btn ghost" id="tourDel">🗑️ حذف</button>' : '') +
+      '<button class="btn primary" id="tourDone">✓ تمت (تسجيل زيارات)</button>' +
+      '<button class="btn" id="tourWho">👥 الطلبة</button>' +
+      '<button class="btn ghost" id="tourDel">🗑️ حذف</button>' +
       '<button class="btn" id="tourGo">🚶 ابدأ الرحلة</button>' +
       '<button class="btn ghost" id="tourClose">إغلاق</button>';
     openModal(preset.name ? ('✏️ تعديل رحلة ' + preset.name) : '🚶 رحلة جديدة', body, foot);
@@ -5368,34 +5405,75 @@
       var note = String((($('jwNote') || {}).value) || '').trim();
       if (!servants) { alert('اكتب اسم الخادم أو الخدام المسؤولين عن الرحلة.'); return; }
       var btn = $('t2save');
+      var nStudents = journey.length;
       btn.disabled = true;
       btn.textContent = '… جارٍ الحفظ';
       JOURNEYS.save({ name: name, date: date, servants: servants, ids: journey.slice(),
         note: note, status: preset.status || 'planned', oldName: preset.name || '' })
-        .then(function () {
+        .then(function (res) {
+          res = res || {};
+          if (!res.ok) {
+            btn.disabled = false;
+            btn.textContent = '💾 حفظ الرحلة';
+            var why;
+            if (!API.enabled()) {
+              why = 'مفيش رابط شيت مضبوط — الحفظ اتحفظ على المتصفح بس. ' +
+                'اضبط رابط الـAPI من الإعدادات.';
+            } else if (res.unverified) {
+              why = 'السيرفر ما ردّش على القراءة، فمش متأكدين إن «' + name + '» اتسجلت في الشيت.\n' +
+                'راجع النت أو رابط النشر، وبعدين اعمل تحديث للصفحة وشوف المنسدلة.';
+            } else {
+              why = 'الرحلة «' + name + '» ماوصلتش للشيت.\n' +
+                'اتأكد إن آخر Code.gs متنشّر (Deploy → New version) وفيه إجراء saveJourney، ' +
+                'وإن تاب journeys موجود (نفّذ setup مرة)، ولو الجلسة انتهت اعمل خروج ودخول تاني.';
+            }
+            showBanner('⚠️ ' + why);
+            alert('⚠️ ' + why);
+            return;
+          }
           if (sheetEl) sheetEl.classList.remove('wide');
           closeModal();
           journeysWindow(name);
-          showBanner('💾 تم حفظ الرحلة ' + esc(name) + ' — ' + digit(journey.length) + ' طالب');
+          var line1 = '✅ تم حفظ الرحلة «' + name + '»';
+          var line2 = digit(nStudents) + ' طالب · ' + fmtDMY(date) + ' · ' + servants;
+          var line3 = res.local
+            ? 'الحفظ على المتصفح بس (مفيش اتصال بالشيت).'
+            : 'اتسجلت في الشيت — موجودة في المنسدلة باسم: ' + name;
+          showBanner(line1 + ' — ' + line2);
+          alert(line1 + '\n' + line2 + '\n' + line3);
         }).catch(function (e) {
           btn.disabled = false;
           btn.textContent = '💾 حفظ الرحلة';
-          alert('تعذّر الحفظ: ' + (e && e.message ? e.message : 'خطأ في الاتصال'));
+          var m = 'تعذّر الحفظ: ' + (e && e.message ? e.message : 'خطأ في الاتصال');
+          showBanner('⚠️ ' + m);
+          alert('⚠️ ' + m);
         });
     };
-    if ($('tourDone')) $('tourDone').onclick = function () {
+    function needSaved() {
+      if (preset.name) return true;
+      alert('احفظ الرحلة الأول (زر «💾 حفظ الرحلة»)، بعد كده «تمت» بيسجّل الزيارات ' +
+        'و«حذف» بيشيلها من القائمة.');
+      return false;
+    }
+    $('tourDone').onclick = function () {
+      if (!needSaved()) return;
       if (sheetEl) sheetEl.classList.remove('wide');
       closeModal();
       completeJourneyModal(preset.name);
     };
-    if ($('tourWho')) $('tourWho').onclick = function () { journeyStudentsModal(preset.name); };
-    if ($('tourDel')) $('tourDel').onclick = function () {
+    $('tourWho').onclick = function () {
+      if (!needSaved()) return;
+      journeyStudentsModal(preset.name);
+    };
+    $('tourDel').onclick = function () {
+      if (!needSaved()) return;
       if (!confirm('حذف الرحلة ' + preset.name + ' نهائيًا؟ (الزيارات المسجّلة لا تتأثر)')) return;
       JOURNEYS.remove(preset.name).then(function () {
         if (sheetEl) sheetEl.classList.remove('wide');
         closeModal();
         journeysWindow(null);
         showBanner('🗑️ تم حذف الرحلة ' + esc(preset.name));
+        alert('🗑️ تم حذف الرحلة «' + preset.name + '» من القائمة.');
       });
     };
     $('t2journey').addEventListener('click', function (e) {
@@ -6851,9 +6929,11 @@
             return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' +
               ('0' + d.getDate()).slice(-2);
           })();
-          t('new journey mode clears the form and hides done/delete',
+          t('new journey mode clears the form and keeps done/delete reachable',
             (document.getElementById('jwName') || {}).value === S.JOURNEYS.nextName(todayIso) &&
-            !document.getElementById('tourDone') && !document.getElementById('tourDel'));
+            (document.getElementById('jwServ') || {}).value === '' &&
+            document.querySelectorAll('#t2journey li[data-id]').length === 0 &&
+            !!document.getElementById('tourDone') && !!document.getElementById('tourDel'));
           S.journeysWindow('2026-01-05_2');
           t('picking a saved journey loads its data into the same window',
             (document.getElementById('jwName') || {}).value === '2026-01-05_2' &&
