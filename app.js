@@ -392,6 +392,22 @@
       if (!this.doc.places) this.doc.places = {};
       /* الرحلات المحفوظة محليًا (وضع بلا شيت) */
       if (d && Array.isArray(d.journeys)) state.journeys = d.journeys;
+      /* إزالة أي تكرار قديم في الزيارات المحفوظة محليًا */
+      if (this.doc.visits) {
+        var self2 = this;
+        Object.keys(this.doc.visits).forEach(function (id) {
+          var seen2 = {}, out2 = [];
+          (self2.doc.visits[id] || []).forEach(function (v) {
+            if (!v) return;
+            v.at = dayOf(v.at);
+            var k = String(v.at) + '|' + String(v.by || '').trim();
+            if (seen2[k]) return;
+            seen2[k] = true;
+            out2.push(v);
+          });
+          self2.doc.visits[id] = out2;
+        });
+      }
       /* ترحيل المواقع القديمة (id -> [lat,lng]) لو موجودة */
       var legacy = loadJSON(LS_POS, null);
       if (legacy) {
@@ -460,15 +476,20 @@
               a = a.map(function (v) { if (v) v.at = dayOf(v.at); return v; });
             }
             if (kind === 'visits' && Array.isArray(a)) {
-              /* دمج الزيارات (اتحاد) بدل الاستبدال: أي زيارة من السيرفر بتتضاف من غير ما نمسح المحلية */
-              var merged = (b || []).slice();
-              var seen = {};
-              merged.forEach(function (v) { seen[String(v.at) + '|' + String(v.by || '')] = true; });
-              a.forEach(function (v) {
-                var key = String(v.at) + '|' + String(v.by || '');
-                if (!seen[key]) { seen[key] = true; merged.push(v); changed = true; }
-              });
+              /* اتحاد + إزالة التكرار: زيارة واحدة لكل (يوم + خدام) */
+              var merged = [], seen = {};
+              var pushV = function (v) {
+                if (!v) return;
+                v.at = dayOf(v.at);
+                var key = String(v.at) + '|' + String(v.by || '').trim();
+                if (seen[key]) return;
+                seen[key] = true;
+                merged.push(v);
+              };
+              (b || []).forEach(pushV);
+              a.forEach(function (v) { pushV(v); });
               merged.sort(function (x, y) { return String(y.at).localeCompare(String(x.at)); });
+              if (!b || merged.length !== (b || []).length) changed = true;
               local[kind][k] = merged;
             } else {
               var aAt = (a && a.at) || (a && a[0] && a[0].at) || '';
@@ -4111,13 +4132,14 @@
           addedAt: new Date().toISOString() });
         added.push(id);
       });
-      STORE.persist();
+      /* بلا شيت: نحفظ محليًا. مع الشيت: completeJourney هو اللي بيكتب الزيارات
+         (الكتابة من الاتنين كانت سبب إن الزيارة تتسجل مرتين) */
+      if (!API.enabled()) STORE.persist();
       buildRecords();
       buildStatusChips();
       buildVisitChips();
       applyFilter();
       refreshAfterChange();
-      /* بلا شيت: بنسجّل محليًا وبس */
       if (!API.enabled()) {
         state.journeys = (state.journeys || []).filter(function (x) { return x.name !== name; });
         syncJourneysUI();
@@ -4137,7 +4159,15 @@
         if (JOURNEYS.get(name)) {
           return { ok: false, error: 'الشيت مازال فيه الرحلة — تأكد من نشر آخر Code.gs (completeJourney)' };
         }
-        return { ok: true, visited: ids.length, added: added.length, date: when, servants: servants };
+        /* نقرا الزيارات من الشيت (مصدر الحقيقة) بعد الإتمام */
+        return STORE.loadSheets().then(function () {
+          buildRecords();
+          buildStatusChips();
+          buildVisitChips();
+          applyFilter();
+          refreshAfterChange();
+          return { ok: true, visited: ids.length, added: added.length, date: when, servants: servants };
+        });
       }).catch(function (e) {
         return { ok: false, error: (e && e.message) || 'خطأ في الاتصال' };
       });
