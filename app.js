@@ -239,7 +239,7 @@
   /*      كل تعديل (إحداثيات / اعتماد / ملاحظة) بيتسجل هنا، وبيتحفظ في     */
   /*      المتصفح دايمًا + في الملف locations.json لما التطبيق يعمل على    */
   /*      السيرفر المحلي (node serve.js).                                  */
-  window.LOCORG_BUILD = '2026-12-07.2';
+  window.LOCORG_BUILD = '2026-12-07.3';
 
   /* ------------------------------------------------------------------ */
   function nowISO() { return new Date().toISOString(); }
@@ -1360,6 +1360,7 @@
       }
       var srv = String(res.version || '');
       state.srvVersion = srv;
+      state.srvFeatures = Array.isArray(res.features) ? res.features.slice() : [];
       showBuildStamp();
       state.srvCheckedAt = new Date().toISOString();
       var want = String(((window.LOCORG_CONFIG || {}).appVersion) || '');
@@ -3281,8 +3282,24 @@
         var bm = b.monthsSinceVisit == null ? 99999 : b.monthsSinceVisit;
         return bm - am;
       }).slice(0, 15);
-    h += '<h4>أولوية الافتقاد (أطول فترة من غير زيارة)</h4>';
-    if (!need.length) h += '<div class="empty">كل الطلبة اتزاروا خلال آخر ٦ شهور ✅</div>';
+    var needNote = '';
+    if (!need.length && filtered) {
+      /* الفلتر الحالي ضيّق (مثلًا: اللي زاروا في آخر شهرين) — الأولوية تتحسب على كل الكشف */
+      need = allRecords.filter(function (r) {
+        return !r.visitCount || r.monthsSinceVisit == null || r.monthsSinceVisit >= 6;
+      }).sort(function (a, b) {
+        var am = a.monthsSinceVisit == null ? 99999 : a.monthsSinceVisit;
+        var bm = b.monthsSinceVisit == null ? 99999 : b.monthsSinceVisit;
+        return bm - am;
+      }).slice(0, 15);
+      needNote = ' — على كل الكشف';
+    }
+    h += '<h4>أولوية الافتقاد (أطول فترة من غير زيارة)' + needNote + '</h4>';
+    if (!need.length) {
+      h += '<div class="empty">' + (filtered
+        ? 'مفيش طالب محتاج زيارة في الفلتر الحالي — امسح الفلتر تشوف كل الكشف.'
+        : 'كل الطلبة اتزاروا خلال آخر ٦ شهور ✅') + '</div>';
+    }
     else {
       h += '<div class="famlist"><table class="famtbl dash-tbl"><thead><tr><th>الطالب</th><th>المنطقة</th>' +
         '<th>آخر زيارة</th><th>مر شهور</th><th>مرات</th><th></th></tr></thead><tbody>' +
@@ -3378,6 +3395,13 @@
       '<div class="hint" style="font-size:11.5px;line-height:1.7;margin-bottom:10px">' +
         'كل حذف هنا بيتم على <b>الشيت</b> كمان (تحت قفل) وبيتسجل في تاب <b>audit</b> باسمك. ' +
         'مفيش حذف بدون تأكيد.</div>' +
+      (!API.enabled()
+        ? '<div class="hint" style="color:#b3231b;font-weight:600">⚠️ مفيش اتصال بالسيرفر — الحذف مش هينفذ.</div>'
+        : (state.srvFeatures && state.srvFeatures.indexOf('admin.visitsPurge') < 0
+          ? '<div class="hint" style="color:#b3231b;font-weight:600">⚠️ السيرفر المنشور (' +
+            esc(state.srvVersion || '؟') + ') مايعرفش أوامر الحذف — انشر <b>Code.gs</b> جديدة: ' +
+            'Deploy ← Manage deployments ← Edit ← New version. لحد ساعتها الأزرار مش هتحذف.</div>'
+          : '')) +
 
       '<div class="jfhead">🗓️ حذف زيارات</div>' +
       '<div class="dact">' +
@@ -3426,7 +3450,9 @@
       if (!confirm(label + '\n\nمتأكد؟ ده حذف نهائي على الشيت.')) return;
       if (!confirm('تأكيد نهائي: ' + label)) return;
       showBanner('… جارٍ التنفيذ');
+      var got = null;
       Promise.resolve(fn()).then(function (res) {
+        got = res || null;
         return STORE.loadSheets().then(function () { return JOURNEYS.reload(); });
       }).then(function () {
         buildRecords();
@@ -3434,44 +3460,56 @@
         buildVisitChips();
         applyFilter();
         dataAdminModal();
-        showBanner('✅ تم: ' + label);
+        var done = got && typeof got.deleted === 'number' ? (' — اتحذف ' + digit(got.deleted) + ' صف') : '';
+        showBanner('✅ تم: ' + label + done);
       }).catch(function (e) {
-        showBanner('⚠️ ' + ((e && e.message) || 'فشل'));
+        showBanner('⚠️ ' + ((e && e.message) || 'فشل') + ' — البيانات زي ما هي.');
       });
     }
-    function post(action, extra) {
+    /* نداء مقروء (JSONP) — عشان نعرف عدد الصفوف اللي اتحذفت فعلًا */
+    function call(action, extra) {
       if (!API.enabled()) return Promise.reject(new Error('مفيش اتصال بالشيت'));
       var payload = API.authParams();
       payload.action = action;
       Object.keys(extra || {}).forEach(function (k) { payload[k] = extra[k]; });
-      return API.post(payload);
+      return API.get(payload, 30000).then(function (res) {
+        if (!res || res.ok) return res || {};
+        var err = String(res.error || 'فشل');
+        if (/admin_only/.test(err)) throw new Error('الحساب ده مش مسؤول');
+        if (/Unknown|unknown|غير معروف|^$/i.test(err)) {
+          throw new Error('السيرفر المنشور مايعرفش الأمر ده — انشر Code.gs جديدة ' +
+            '(Deploy ← Manage deployments ← Edit ← New version)');
+        }
+        throw new Error(err);
+      });
     }
 
     $('daDelAll').onclick = function () {
       run('حذف كل الزيارات', function () {
-        return post('admin.visitsPurge', { scope: 'all' }).then(function () {
+        return call('admin.visitsPurge', { scope: 'all' }).then(function (r) {
           visitsDoc();
           STORE.doc.visits = {};
           STORE.persist();
+          return r;
         });
       });
     };
     $('daDelDay').onclick = function () {
       var day = $('daDay').value || todayISO();
       run('حذف زيارات يوم ' + fmtDMY(day), function () {
-        return post('admin.visitsPurge', { scope: 'day', day: day });
+        return call('admin.visitsPurge', { scope: 'day', day: day });
       });
     };
     $('daDelStudent').onclick = function () {
       var id = Number($('daStudent').value);
       var r = recordById(id);
       run('حذف زيارات ' + (r ? r.name : id), function () {
-        return post('admin.visitsPurge', { scope: 'student', id: id });
+        return call('admin.visitsPurge', { scope: 'student', id: id });
       });
     };
     $('daDelJourneys').onclick = function () {
       run('حذف كل الرحلات المخطّطة', function () {
-        return post('admin.journeysPurge', { scope: 'planned' });
+        return call('admin.journeysPurge', { scope: 'planned' });
       });
     };
     $('daCleanLocal').onclick = function () {
@@ -4057,7 +4095,7 @@
     body += '<div class="vform">' +
       '<div class="field"><label>تاريخ الزيارة</label>' +
         '<input type="date" id="vDate" value="' + todayISO() + '" /></div>' +
-      '<div class="field"><label>الزوار (أسماء، مفصولة بفاصلة)</label>' +
+      '<div class="field"><label>الزوار (أسماء، مفصولة بـ فاصلة أو - أو «و»)</label>' +
         '<input type="text" id="vBy" list="vNames" placeholder="مثال: مينا، مارينا، أ. صفاء" />' +
         '<datalist id="vNames">' + VISITS.visitors().map(function (n) {
           return '<option value="' + esc(n) + '"></option>';
@@ -4470,7 +4508,10 @@
         payload.id = id;
         payload.day = day;
         payload.by = (victim && victim.by) || '';
-        API.post(payload).then(function () { return STORE.loadSheets(); })
+        API.get(payload, 25000).then(function (r) {
+          if (r && r.ok === false) throw new Error(String(r.error || 'فشل الحذف'));
+          return STORE.loadSheets();
+        })
           .then(function () { buildRecords(); applyFilter(); })
           .catch(function () {});
       }
@@ -4505,7 +4546,7 @@
   /* أسماء الخدام: كل اسم بيتحسب لوحده (فاصلة، شرطة، سطر جديد، أو «و») */
   function splitNames(txt) {
     return String(txt || '')
-      .split(/[,،\/\n;]+|\s+و\s+/)
+      .split(new RegExp('[,،/\\n;]+|\\s+و\\s+|\\s+[-–—]\\s*|\\s*[-–—]\\s+'))
       .map(function (x) { return x.replace(/\s+/g, ' ').trim(); })
       .filter(function (x) { return x && x.length > 1; });
   }
@@ -5430,7 +5471,7 @@
           esc(preset.name || JOURNEYS.nextName(preset.date || todayISO())) + '" /></div>' +
       '</div>' +
       '<div class="jfrow">' +
-        '<div class="field" style="flex:2 1 260px"><label>الخدام المسؤولون عن الرحلة (إلزامي)</label>' +
+        '<div class="field" style="flex:2 1 260px"><label>الخدام المسؤولون عن الرحلة (أسماء، مفصولة بـ ، أو - أو «و»)</label>' +
           '<input type="text" id="jwServ" placeholder="مثال: مينا سمير، مارينا فادي" value="' +
           esc(preset.servants || '') + '" /></div>' +
         '<div class="field" style="flex:1 1 180px"><label>ملاحظات الرحلة (اختياري)</label>' +
