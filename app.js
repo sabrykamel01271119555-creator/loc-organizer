@@ -239,7 +239,7 @@
   /*      كل تعديل (إحداثيات / اعتماد / ملاحظة) بيتسجل هنا، وبيتحفظ في     */
   /*      المتصفح دايمًا + في الملف locations.json لما التطبيق يعمل على    */
   /*      السيرفر المحلي (node serve.js).                                  */
-  window.LOCORG_BUILD = '2026-12-07.5';
+  window.LOCORG_BUILD = '2026-12-07.8';
 
   /* ------------------------------------------------------------------ */
   function nowISO() { return new Date().toISOString(); }
@@ -1361,6 +1361,7 @@
       var srv = String(res.version || '');
       state.srvVersion = srv;
       state.srvFeatures = Array.isArray(res.features) ? res.features.slice() : [];
+      if (res.admins !== undefined) state.srvAdmins = Number(res.admins) || 0;
       if (res.admin !== undefined) {
         state.srvAdmin = res.admin === true;
         try {
@@ -2660,7 +2661,12 @@
   function isAdmin() {
     var sess = (window.LOCORG_AUTH && window.LOCORG_AUTH.get()) || state.auth || {};
     if (sess.admin === true || sess.admin === 1 || sess.admin === '1') return true;
-    if (sess.admin === false || sess.admin === 0 || sess.admin === '0') return false;
+    /* سيرفر منشور بأقدم من 2026-12-07.6 = مفيش علم مسؤول → الصف ٠ يقدر يدير
+       (عشان ماتقفلش نفسك برا الأدوات) */
+    var oldServer = !(state.srvFeatures && state.srvFeatures.indexOf('admin.setAdmin') >= 0);
+    if (sess.admin === false || sess.admin === 0 || sess.admin === '0') {
+      return Number(sess.grade) === 0 && oldServer;
+    }
     return Number(sess.grade) === 0;   /* وضع محلي/قديم بدون علم */
   }
 
@@ -2688,6 +2694,18 @@
       '<input type="file" id="impFile" accept=".xlsx,.xls" style="margin-top:8px;font-size:12.5px" />' +
       '<button class="sbtn" id="impDo">⬆️ ارفع ودَمج</button>' +
       '<div class="hint" id="impMsg"></div></div>';
+
+    var sessNow = (window.LOCORG_AUTH && window.LOCORG_AUTH.get()) || state.auth || {};
+    if (!isAdmin() && Number(sessNow.grade) === 0) {
+      h += '<div class="field"><label>🛡️ صلاحية مسؤول النظام</label>' +
+        '<div class="hint" style="color:#b3231b;font-weight:600">حسابك «كل الصفوف (مشاهدة)»: ' +
+          'بيشوف بيانات كل الصفوف والتقارير، من غير صلاحيات إدارة.</div>' +
+        '<div class="hint">' + (Number(state.srvAdmins || 0) === 0
+          ? 'مفيش مسؤول نظام معيَّن لحد الآن — فعّل حسابك دلوقتي:'
+          : 'لو أنت مالك النظام، تقدر تاخد صلاحية المسؤول لحسابك:') + '</div>' +
+        '<div style="margin:6px 0"><button class="btn primary" id="btnClaimAdmin">🛡️ فعّل حسابي كمسؤول نظام</button></div>' +
+        '<div class="hint" id="claimMsg"></div></div>';
+    }
 
     if (isAdmin()) {
       h += '<div class="field"><label>📣 إشعارات الطلبات (بريد إلكتروني + موبايل)</label>' +
@@ -2749,7 +2767,8 @@
         '</div>' +
         '<div class="hint" id="waMsg" style="min-height:18px"></div></div>';
 
-      h += '<div class="field"><label>👥 المستخدمين (البريد الإلكتروني والصلاحيات)</label>' +
+      h += '<div class="field"><label>🛡️ مسؤول النظام</label>' +
+        '<div class="hint">حسابك مسؤول نظام — تقدر تدير الحسابات وحذف البيانات.</div>' +
         '<div style="margin:6px 0"><button class="btn primary" id="btnUsersAdmin">👥 إدارة المستخدمين</button></div>' +
         '<div class="hint">تاب <b>users</b> مخفي ومحمي — التعديل من هنا فقط. ' +
         'كلمة السر بتتخزن مجزّأة (hash + salt).</div>' +
@@ -3787,6 +3806,21 @@
       '<button class="btn ghost" id="mResetAll">🧹 مسح كل المواقع والمراجعة</button>' +
       '<button class="btn ghost" id="mClose">إغلاق</button>';
     openModal('الإعدادات', body, foot);
+    if ($('btnClaimAdmin')) {
+      $('btnClaimAdmin').onclick = function () {
+        var q2 = API.authParams();
+        q2.action = 'admin.claim';
+        $('claimMsg').textContent = '… بفعّل الصلاحية';
+        API.get(q2, 20000).then(function (r) {
+          if (!r || r.ok === false) throw new Error((r && r.error) || 'فشل');
+          $('claimMsg').textContent = '✅ اتفتحت — الصفحة هتتحدث';
+          checkServerVersion();
+          setTimeout(function () { location.reload(); }, 900);
+        }).catch(function (e) {
+          $('claimMsg').textContent = '⚠️ ' + e.message;
+        });
+      };
+    }
     if ($('btnUsersAdmin')) $('btnUsersAdmin').onclick = usersAdminModal;
     if ($('btnDataAdmin2')) $('btnDataAdmin2').onclick = function () { closeModal(); dataAdminModal(); };
     $('mSave').onclick = function () {
