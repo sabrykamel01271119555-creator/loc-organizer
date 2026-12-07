@@ -62,13 +62,17 @@
   .btn.primary{background:#fff; color:var(--brand); border-color:#fff; font-weight:600}
   .btn.primary:hover{background:#eaf0fb}
   .btn.fold{display:none}
-  .hgroups{display:flex; align-items:center; gap:10px; flex-wrap:wrap; flex:1 1 auto; min-width:0}
+  .hgroups{display:flex; align-items:center; gap:6px; flex-wrap:wrap; flex:1 1 auto; min-width:0}
   .hgroup{
-    display:flex; align-items:center; gap:6px; padding:4px 8px; border-radius:12px;
+    display:flex; align-items:center; gap:4px; padding:3px 6px; border-radius:12px;
     background:#ffffff12; border:1px solid #ffffff26; flex-wrap:wrap;
   }
-  .hgroup .glabel{font-size:10.5px; opacity:.72; padding-inline-end:2px; flex:none}
+  .hgroup .glabel{font-size:10px; opacity:.6; padding-inline-end:1px; flex:none}
   .hgroup.admin{background:#ffffff20; border-color:#ffffff45}
+  /* شريط مضغوط: الأزرار أصغر والفراغات أقل عشان الصفوف تبقى صف واحد على الشاشات العريضة */
+  header.top .hgroups .btn{padding:5px 8px; font-size:11.5px; gap:4px}
+  header.top .hgroups .btn .n{font-size:9.5px; padding:0 4px}
+  header.top .search{flex:0 1 260px; min-width:150px}
   #app.role-grade .hgroup.admin{display:none}
 
   /* ---------- zone chips ---------- */
@@ -204,6 +208,12 @@
   .t2journey.jsaved{border:1px solid var(--line); border-radius:9px; padding:4px 6px; background:#fff; max-height:none}
   .t2journey.jsaved li .ph{margin-inline-start:auto; padding-inline-start:8px}
   .jform{display:flex; flex-direction:column; gap:8px}
+  .jwin{display:flex; flex-direction:column; gap:8px}
+  .jnselrow{display:flex; align-items:center; gap:8px; background:#f1f5fb; border:1px solid var(--line);
+    border-radius:10px; padding:7px 9px}
+  .jnselrow label{font-size:12px; font-weight:700; color:#243b6b; flex:0 0 auto}
+  .jnselrow select{flex:1 1 auto; min-width:0; padding:6px 8px; border:1px solid var(--line);
+    border-radius:8px; font:inherit; font-size:12.5px; background:#fff}
   .jfrow{display:flex; gap:8px; flex-wrap:wrap}
   .jfrow .field{flex:1 1 200px; min-width:0}
   .jfhead{font-weight:700; font-size:12.5px; color:#243b6b; margin-top:2px}
@@ -770,8 +780,7 @@
       <div class="hgroup" data-g="tools">
         <span class="glabel">الأدوات</span>
         <button class="btn" id="btnList">📋 القائمة</button>
-        <button class="btn" id="btnTour">🚶 الرحلة</button>
-        <button class="btn" id="btnJourneys" title="الرحلات المحفوظة: تعديل، إتمام، حذف">🗂️ الرحلات المحفوظة <span class="n" id="cntJourneys">٠</span></button>
+        <button class="btn" id="btnJourneys" title="الرحلات: جديدة، تعديل، إتمام، حذف، ومساراتها">🚶 الرحلات <span class="n" id="cntJourneys">٠</span></button>
         <button class="btn" id="btnReview">✅ مراجعة سريعة</button>
         <button class="btn" id="btnDash">📊 إحصائيات</button>
         <button class="btn" id="btnFamily">🔗 العائلات</button>
@@ -907,10 +916,10 @@
 </div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script src="config.js?v=21"></script>
-<script src="data.js?v=21"></script>
-<script src="auth.js?v=21"></script>
-<script src="app.js?v=21"></script>
+<script src="config.js?v=23"></script>
+<script src="data.js?v=23"></script>
+<script src="auth.js?v=23"></script>
+<script src="app.js?v=23"></script>
 <script>
 /* لو صفحة HTML قديمة محفوظة في الكاش: نعيد التحميل مرة واحدة بعنوان جديد */
 setTimeout(function () {
