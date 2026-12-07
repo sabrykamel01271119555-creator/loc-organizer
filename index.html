@@ -186,6 +186,43 @@
     box-shadow:0 20px 60px rgba(0,0,0,.3);
   }
   .sheet h2{margin:0; padding:14px 18px; font-size:15.5px; border-bottom:1px solid var(--line)}
+  #modal2{z-index:60}
+  #modal2 .sheet{width:min(560px,96vw)}
+  .jlist{display:flex; flex-direction:column; gap:8px}
+  .jcard{border:1px solid var(--line); border-radius:10px; padding:9px 11px; background:#fff}
+  .jcard .jt{display:flex; align-items:center; gap:8px; flex-wrap:wrap}
+  .jcard .jn{font-weight:700; font-size:13px}
+  .jcard .jd{font-size:11.5px; color:#43506a}
+  .jcard .jmeta{font-size:11.5px; color:var(--muted); margin-top:3px; line-height:1.6}
+  .jcard .jacts{display:flex; gap:6px; margin-top:7px; flex-wrap:wrap}
+  .jcard .jacts .btn{padding:4px 9px; font-size:11.5px; border-radius:7px}
+  .jbadge{font-size:10.5px; padding:1px 7px; border-radius:999px; border:1px solid var(--line); background:#f3f6fb}
+  .jbadge.done{background:#e6f6ec; border-color:#b7e3c6; color:#1b6b3a}
+  .jsum{display:flex; gap:8px; flex-wrap:wrap; font-size:11.5px; margin:6px 0 10px}
+  .jsum span{background:#f1f5fb; border:1px solid var(--line); border-radius:7px; padding:2px 8px}
+  .jstop{font-size:11.5px; color:#43506a; line-height:1.7}
+  .t2journey.jsaved{border:1px solid var(--line); border-radius:9px; padding:4px 6px; background:#fff; max-height:none}
+  .t2journey.jsaved li .ph{margin-inline-start:auto; padding-inline-start:8px}
+  .jform{display:flex; flex-direction:column; gap:8px}
+  .jfrow{display:flex; gap:8px; flex-wrap:wrap}
+  .jfrow .field{flex:1 1 200px; min-width:0}
+  .jfhead{font-weight:700; font-size:12.5px; color:#243b6b; margin-top:2px}
+  .jfhead .n{font-weight:400; color:var(--muted); font-size:11.5px}
+  .jpicks{max-height:210px; overflow:auto; border:1px solid var(--line); border-radius:9px; background:#fff}
+  .jp{display:flex; align-items:center; gap:7px; padding:6px 9px; border-bottom:1px solid #eef1f6; cursor:pointer; font-size:12px}
+  .jp:last-child{border-bottom:0}
+  .jp:hover{background:#f4f7fc}
+  .jp.on{background:#eaf2fd}
+  .jp .no{width:20px; height:20px; border-radius:50%; color:#fff; font-size:10.5px; display:flex; align-items:center; justify-content:center; flex:0 0 auto}
+  .jp .nm{flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+  .jp .z{color:var(--muted); font-size:11px; flex:0 0 auto; max-width:38%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+  .cnbar{display:flex; gap:6px; margin:8px 0 6px}
+  .cnbar input{flex:1 1 auto; min-width:0; padding:6px 9px; border:1px solid var(--line); border-radius:8px; font:inherit; font-size:12px}
+  .cntblwrap{max-height:44vh; overflow:auto; border:1px solid var(--line); border-radius:9px}
+  .cntbl .cn{width:34px; color:var(--muted); font-size:11px}
+  .cntbl .cnm{font-size:12px}
+  .cntbl .cnm .z{display:block; color:var(--muted); font-size:10.5px}
+  .cntbl .cnnote{width:100%; padding:5px 8px; border:1px solid var(--line); border-radius:7px; font:inherit; font-size:11.5px}
   .sheet.wide{width:min(1040px,96vw)}
   /* ---- بانِي الرحلة: لوحتان جنب بعض ---- */
   .tour2{display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:12px;
@@ -734,6 +771,7 @@
         <span class="glabel">الأدوات</span>
         <button class="btn" id="btnList">📋 القائمة</button>
         <button class="btn" id="btnTour">🚶 الرحلة</button>
+        <button class="btn" id="btnJourneys" title="الرحلات المحفوظة: تعديل، إتمام، حذف">🗂️ الرحلات المحفوظة <span class="n" id="cntJourneys">٠</span></button>
         <button class="btn" id="btnReview">✅ مراجعة سريعة</button>
         <button class="btn" id="btnDash">📊 إحصائيات</button>
         <button class="btn" id="btnFamily">🔗 العائلات</button>
@@ -860,12 +898,19 @@
     <div class="foot" id="modalFoot"></div>
   </div>
 </div>
+<div class="modal" id="modal2">
+  <div class="sheet">
+    <h2 id="modal2Title">حفظ الرحلة</h2>
+    <div class="body" id="modal2Body"></div>
+    <div class="foot" id="modal2Foot"></div>
+  </div>
+</div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script src="config.js?v=18"></script>
-<script src="data.js?v=18"></script>
-<script src="auth.js?v=18"></script>
-<script src="app.js?v=18"></script>
+<script src="config.js?v=21"></script>
+<script src="data.js?v=21"></script>
+<script src="auth.js?v=21"></script>
+<script src="app.js?v=21"></script>
 <script>
 /* لو صفحة HTML قديمة محفوظة في الكاش: نعيد التحميل مرة واحدة بعنوان جديد */
 setTimeout(function () {
