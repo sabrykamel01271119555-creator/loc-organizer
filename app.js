@@ -2658,6 +2658,133 @@
   /* ------------------------------------------------------------------ */
   /* مسؤول النظام = مالك السكربت (بيرجّع admin=true من السيرفر).
      الصف ٠ لوحده = بيشوف كل الصفوف، مش مسؤول. */
+  /* ================== تلميحات (Tooltips) لكل زرار/أيقونة ==================
+     كل زرار بيوضّح «هيحصل إيه لو ضغطت». النص بيتحدد بـ data-tip، أو من خريطة
+     الأزرار المعروفة، أو من text/title لو مفيش حاجة. */
+  var TIPS = {
+    /* الهيدر */
+    btnFold: 'يفتح أو يقفل لوحة الأدوات الجانبية',
+    btnFit: 'يظبّط الخريطة بحيث كل الطلبة يظهروا على الشاشة',
+    btnCluster: 'يشغّل/يوقف تجميع النقاط المتقاربة على الخريطة (لو أوقفته يظهر كل طالب بدبوسه)',
+    btnSelect: 'وضع تحديد: تختار كذا طالب لعمل منطقة أو نقلهم',
+    btnZonesPanel: 'قائمة المناطق المسمّاة وفلترتها',
+    btnVisitPanel: 'فلتر حسب آخر زيارة (أقل من شهرين، أكثر من ٦ شهور، لم يُزَر…)',
+    btnStatusPanel: 'فلتر حسب حالة المراجعة (بانتظار المراجعة / معتمد)',
+    btnList: 'عرض كشف الطلبة كقائمة قابلة للبحث',
+    btnJourneys: 'الرحلات: تعمل رحلة جديدة، ترتّب طلبتها على الخريطة، وتنهيها فتتسجل الزيارات',
+    btnReview: 'وضع المراجعة السريعة: تعتمد كل طالب وتحدد موقعه بالترتيب',
+    btnDash: 'إحصائيات الافتقاد: الزيارات، شرائح آخر زيارة، الخدام، ومقارنة الصفوف',
+    btnFamily: 'تحليل العائلات: يلاقي الطلبة اللي في نفس العائلة من العنوان والاسم',
+    btnExport: 'تصدير الكشف (Excel/CSV) بالزيارات وآخر زيارة',
+    btnGeocode: 'تحديد مواقع الطلبة تلقائيًا من العنوان (Google Geocoding)',
+    btnDataAdmin: 'أدوات البيانات: حذف زيارات يوم/طالب/الكل أو رحلات — بتأكيد (مسؤول)',
+    btnSettings: 'الإعدادات: المراجع، مصدر الخريطة، حسابك، وإدارة المستخدمين',
+    btnLogout: 'خروج من الحساب والدخول بحساب تاني',
+    btnRegions: 'إدارة المناطق المسمّاة: إنشاء وتعديل وحذف',
+    btnZonesClear: 'إلغاء فلتر المنطقة والرجوع لكل الطلبة',
+    /* نافذة الرحلة */
+    jwSel: 'اختار رحلة محفوظة للتعديل، أو «رحلة جديدة»',
+    t2zreload: 'يعيد تحميل قائمة الطلبة من الشيت ويبني المناطق من جديد',
+    t2zone: 'يقلّل قائمة الطلبة على منطقة واحدة',
+    t2find: 'بحث بالاسم أو العنوان أو الموبايل',
+    t2add: 'يضيف الطلبة المحددين من القائمة إلى الرحلة',
+    t2addAll: 'يضيف كل الطلبة المعروضين حاليًا في القائمة إلى الرحلة',
+    t2gen: 'يولّد رابط Google Maps لمسار الرحلة بالترتيب الحالي',
+    t2savePane: 'يحفظ الرحلة (اسم، تاريخ، خدام، طلبة) في الشيت',
+    t2save: 'يحفظ الرحلة (اسم، تاريخ، خدام، طلبة) في الشيت',
+    t2clear: 'يفرّغ قائمة طلبة الرحلة (من غير حفظ)',
+    tourDone: 'يسجّل زيارة لكل طالب في الرحلة بتاريخها، ويشيلها من الرحلات المخطّطة',
+    tourStudents: 'يعرض طلبة الرحلة وملاحظاتهم',
+    tourDel: 'يحذف الرحلة المخطّطة نهائيًا من الشيت',
+    tourGo: 'يبدأ الرحلة ويفتح المسار على الخريطة',
+    tourClose: 'يقفل النافذة من غير أي تغيير',
+    /* أدوات البيانات */
+    daDelAll: 'يحذف كل صفوف الزيارات من الشيت بعد تأكيدين — لا يمكن الرجوع',
+    daDelDay: 'يحذف زيارات اليوم المحدد فقط بعد تأكيدين',
+    daDelStudent: 'يحذف زيارات الطالب المختار فقط بعد تأكيدين',
+    daDelJourneys: 'يحذف كل الرحلات المخطّطة (غير المُتمّة)',
+    daCleanLocal: 'يمسح نسخة الزيارات/الرحلات المحفوظة في المتصفح ويقرأ من الشيت',
+    daRefresh: 'يقرأ الأرقام من الشيت من جديد',
+    daClose: 'يقفل النافذة',
+    /* إدارة المستخدمين */
+    auAdd: 'ينشئ حساب جديد بالبريد وكلمة السر والصف المختار',
+    auRefresh: 'يقرأ قائمة المستخدمين والطلبات المعلّقة من جديد',
+    auClose: 'يقفل النافذة',
+    auName: 'اسم صاحب الحساب (بيظهر في الجدول)',
+    auEmail: 'بريد الدخول — لازم يكون بريد صحيح',
+    auPass: 'كلمة السر (٦ حروف على الأقل)',
+    auGrade: 'الصلاحية: ص١..ص٦ يشوف صفه، و«كل الصفوف» يشوف الكل للمشاهدة',
+    /* إتمام الرحلة */
+    cjGo: 'يسجّل زيارة لكل طالب بالملاحظات المكتوبة، ويشيل الرحلة من القائمة',
+    cjCancel: 'يرجّعك لنافذة الرحلة من غير تسجيل',
+    cnApply: 'يطبّق الملاحظة المكتوبة على كل الطلبة تحت',
+    /* عام */
+    mSave: 'يحفظ الإعدادات ويطبّقها',
+    mRefresh: 'يعيد قراءة ملف Word ويحدّث الكشف',
+    accIn: 'دخول بحساب (يرجعك لشاشة الدخول)',
+    accOut: 'الخروج من الحساب والرجوع للوضع المفتوح'
+  };
+
+  var TIP_EL = null, TIP_FOR = null;
+  function tipFor(el) {
+    if (!el) return '';
+    var t = el.getAttribute && el.getAttribute('data-tip');
+    if (t) return el.disabled ? (t + ' (معطّل حاليًا)') : t;
+    if (el.id && TIPS[el.id]) return TIPS[el.id];
+    var title = el.getAttribute && el.getAttribute('title');
+    if (title) { el.setAttribute('data-tip', title); el.removeAttribute('title'); return title; }
+    /* لو مفيش نص معروف: نستخدم المكتوب على الزرار نفسه */
+    var txt = String(el.textContent || '').replace(/\s+/g, ' ').trim();
+    return txt ? ('تنفيذ: ' + txt) : '';
+  }
+  function showTip(el) {
+    var txt = tipFor(el);
+    if (!txt) return;
+    if (!TIP_EL) TIP_EL = document.getElementById('tip');
+    if (!TIP_EL) return;
+    TIP_EL.textContent = txt;
+    TIP_EL.classList.add('show');
+    TIP_FOR = el;
+    var r = el.getBoundingClientRect();
+    var w = TIP_EL.offsetWidth, h = TIP_EL.offsetHeight;
+    var vw = window.innerWidth, vh = window.innerHeight;
+    var left = r.left + r.width / 2 - w / 2;
+    left = Math.max(8, Math.min(left, vw - w - 8));
+    var below = r.top < h + 14;
+    var top = below ? (r.bottom + 8) : (r.top - h - 8);
+    TIP_EL.style.left = Math.round(left) + 'px';
+    TIP_EL.style.top = Math.round(Math.max(6, top)) + 'px';
+    TIP_EL.classList.toggle('below', below);
+  }
+  function hideTip() {
+    if (TIP_EL) TIP_EL.classList.remove('show');
+    TIP_FOR = null;
+  }
+
+  function initTooltips() {
+    TIP_EL = document.getElementById('tip');
+    var SEL = 'button, .chip, .sbtn, a[href], [data-tip], [role="button"]';
+    document.addEventListener('mouseover', function (e) {
+      var el = e.target && e.target.closest ? e.target.closest(SEL) : null;
+      if (!el) return;
+      if (el === TIP_FOR) return;
+      showTip(el);
+    }, true);
+    document.addEventListener('mouseout', function (e) {
+      var el = e.target && e.target.closest ? e.target.closest(SEL) : null;
+      if (el && el === TIP_FOR) hideTip();
+    }, true);
+    document.addEventListener('focusin', function (e) {
+      var el = e.target && e.target.closest ? e.target.closest(SEL) : null;
+      if (el) showTip(el);
+    }, true);
+    document.addEventListener('focusout', hideTip, true);
+    window.addEventListener('scroll', hideTip, true);
+    document.addEventListener('click', hideTip, true);
+    /* الجداول الطويلة: أي تغيير في الشاشة يقفل التلميح */
+    window.addEventListener('resize', hideTip);
+  }
+
   function isAdmin() {
     var sess = (window.LOCORG_AUTH && window.LOCORG_AUTH.get()) || state.auth || {};
     if (sess.admin === true || sess.admin === 1 || sess.admin === '1') return true;
@@ -3505,8 +3632,8 @@
                     '<span class="umail">' + esc(em) + '</span></div>' +
                   '<div class="ugrade">' + esc(gradeLabel(r.grade)) + '</div>' +
                   '<div class="uacts">' +
-                    '<button class="btn sm primary" data-r="ok" data-em="' + esc(em) + '">✅ سماح</button>' +
-                    '<button class="btn sm ghost" data-r="no" data-em="' + esc(em) + '">⛔ رفض</button>' +
+                    '<button class="btn sm primary" data-r="ok" data-em="' + esc(em) + '" data-tip="يقبل الطلب ويعمل الحساب بالصف المطلوب">✅ سماح</button>' +
+                    '<button class="btn sm ghost" data-r="no" data-em="' + esc(em) + '" data-tip="يرفض الطلب — صاحب البريد مش هيدخل">⛔ رفض</button>' +
                   '</div></div>';
               }).join('')
             : '';
@@ -3524,14 +3651,16 @@
                 gradeOptions(u.grade) + '</select></div>' +
               '<div class="uacts">' +
                 '<button class="btn sm ' + (u.active ? 'ghost' : 'primary') + '" data-a="toggle" data-em="' +
-                  esc(em) + '" data-v="' + (u.active ? '0' : '1') + '">' +
+                  esc(em) + '" data-v="' + (u.active ? '0' : '1') + '" data-tip="' +
+                  (u.active ? 'يوقف دخول صاحب الحساب من غير حذف بياناته' : 'يرجّع الحساب شغّال تاني') + '">' +
                   (u.active ? '⛔ إيقاف' : '✅ تفعيل') + '</button>' +
                 '<button class="btn sm' + (u.admin ? ' onadm' : ' ghost') + '" data-a="adm" data-em="' +
-                  esc(em) + '" data-v="' + (u.admin ? '0' : '1') + '"' +
+                  esc(em) + '" data-v="' + (u.admin ? '0' : '1') + '" data-tip="' +
+                  (u.admin ? 'يشيل صلاحية مسؤول النظام (مش هيقدر يدير الحسابات)' : 'يديه صلاحية إدارة كل الحسابات والبيانات') + '"' +
                   (isMe ? ' disabled title="مش ممكن تشيلها من حسابك"' : '') + '>' +
                   (u.admin ? '🛡️ مسؤول ✓' : '🛡️ مسؤول') + '</button>' +
-                '<button class="btn sm ghost" data-a="pass" data-em="' + esc(em) + '">🔑 سر</button>' +
-                '<button class="btn sm danger" data-a="del" data-em="' + esc(em) + '"' +
+                '<button class="btn sm ghost" data-a="pass" data-em="' + esc(em) + '" data-tip="يحط كلمة سر جديدة للحساب">🔑 سر</button>' +
+                '<button class="btn sm danger" data-a="del" data-em="' + esc(em) + '" data-tip="يحذف الحساب نهائيًا (بتأكيدين)"' +
                   (isMe ? ' disabled title="مش ممكن تحذف حسابك"' : '') + '>🗑️ حذف</button>' +
               '</div></div>';
           }).join('') || '<div class="uhint">مفيش حسابات لسه.</div>';
@@ -5881,9 +6010,9 @@
           '<span class="idx">' + digit(i + 1) + '</span>' +
           '<span class="nm" title="' + esc(r.name) + '">' + esc(r.name) +
             ' <span style="color:var(--muted);font-weight:400">· ' + esc(r.zone) + '</span></span>' +
-          '<button data-mv="up" title="لأعلى">▲</button>' +
-          '<button data-mv="down" title="لأسفل">▼</button>' +
-          '<button data-mv="del" title="إزالة">✕</button></li>';
+          '<button data-mv="up" data-tip="يطلّع الطالب خطوة لأعلى في ترتيب الزيارة">▲</button>' +
+          '<button data-mv="down" data-tip="ينزّل الطالب خطوة لأسفل في الترتيب">▼</button>' +
+          '<button data-mv="del" data-tip="يشيل الطالب من الرحلة — يتثبت بعد «حفظ الرحلة»">✕</button></li>';
       }).join('');
     }
 
@@ -6467,7 +6596,8 @@
       location.replace('login.html');
     };
     $('btnExport').onclick = exportModal;
-    $('btnSettings').onclick = settingsModal;
+    initTooltips();
+        $('btnSettings').onclick = settingsModal;
     if ($('btnDataAdmin')) $('btnDataAdmin').onclick = dataAdminModal;
     if ($('btnUsersAdmin')) { $('btnUsersAdmin').onclick = usersAdminModal; }
     if ($('btnGeocode')) $('btnGeocode').onclick = function () { GEOCODE.run(); };

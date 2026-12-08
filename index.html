@@ -218,6 +218,16 @@
   .sheet.wide .body{flex:1 1 auto; overflow:auto; min-height:0}
   .sheet.wide .foot{flex:0 0 auto; background:#fff; box-shadow:0 -6px 14px rgba(13,26,47,.06)}
   .dact{display:flex; gap:8px; align-items:center; margin-bottom:7px; flex-wrap:wrap}
+  /* ===== تلميح (Tooltip) بيظهر فوق أي زرار أو أيقونة ===== */
+  .tip{position:fixed; z-index:9999; max-width:280px; pointer-events:none;
+    background:#0d1a2f; color:#fff; font-size:11.5px; line-height:1.6; direction:rtl;
+    padding:6px 10px; border-radius:8px; box-shadow:0 8px 24px rgba(13,26,47,.28);
+    opacity:0; transform:translateY(4px); transition:opacity .12s ease, transform .12s ease}
+  .tip.show{opacity:1; transform:translateY(0)}
+  .tip::after{content:''; position:absolute; top:100%; right:14px; border:5px solid transparent;
+    border-top-color:#0d1a2f}
+  .tip.below::after{top:auto; bottom:100%; border-top-color:transparent; border-bottom-color:#0d1a2f}
+  @media (max-width:640px){ .tip{max-width:200px; font-size:11px} }
   .auacts{display:flex; gap:4px; flex-wrap:wrap}
   /* ===== إدارة المستخدمين: سطر لكل حساب ===== */
   .uhint{font-size:11.5px; line-height:1.7; color:#5f6b80; margin-bottom:8px}
@@ -971,6 +981,8 @@
   </footer>
 </div>
 
+<div class="tip" id="tip" role="tooltip" aria-hidden="true"></div>
+
 <div class="modal" id="modal">
   <div class="sheet">
     <h2 id="modalTitle">الإعدادات</h2>
@@ -987,10 +999,10 @@
 </div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script src="config.js?v=42"></script>
-<script src="data.js?v=42"></script>
-<script src="auth.js?v=42"></script>
-<script src="app.js?v=42"></script>
+<script src="config.js?v=43"></script>
+<script src="data.js?v=43"></script>
+<script src="auth.js?v=43"></script>
+<script src="app.js?v=43"></script>
 <script>
 /* لو صفحة HTML قديمة محفوظة في الكاش: نعيد التحميل مرة واحدة بعنوان جديد */
 setTimeout(function () {
