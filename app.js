@@ -5748,7 +5748,10 @@
       '<div class="tour2">' +
         '<div class="pane">' +
           '<h4>١) اختار الطلبة <span class="n" id="t2poolN">0</span></h4>' +
-          '<select id="t2zone">' + opts + '</select>' +
+          '<div class="t2zrow">' +
+            '<select id="t2zone">' + opts + '</select>' +
+            '<button type="button" class="btn sm" id="t2zreload" title="أعد تحميل الطلبة من الشيت">🔄</button>' +
+          '</div>' +
           '<input type="text" id="t2find" placeholder="ابحث بالاسم أو العنوان…" />' +
           '<div class="t2list" id="t2students"></div>' +
           '<div class="t2foot">' +
@@ -5800,6 +5803,37 @@
     function recById(id) {
       for (var i = 0; i < recs.length; i++) if (recs[i].id === id) return recs[i];
       return null;
+    }
+
+    /* قائمة الطلبة والمناطق بتتبني من السجلات لحظة الفتح؛ لو الشيت لسه بيحمّل
+       (أو المستخدم مسؤول والسجلات فاضية) بنعيد التحميل وإعادة البناء */
+    function rebuildZones() {
+      var sel = $('t2zone');
+      if (!sel) return;
+      var cur = sel.value;
+      var cnt = {}, list2 = recs;
+      list2.forEach(function (r) { cnt[r.zone] = (cnt[r.zone] || 0) + 1; });
+      var keys = Object.keys(cnt).sort(function (a, b) { return cnt[b] - cnt[a]; });
+      var html = '<option value="">كل المناطق (' + digit(list2.length) + ' طالب)</option>';
+      keys.forEach(function (z) {
+        html += '<option value="' + esc(z) + '">' + esc(z) + ' (' + digit(cnt[z]) + ')</option>';
+      });
+      sel.innerHTML = html;
+      if (cur) {
+        var keep = [].slice.call(sel.options).some(function (o) { return o.value === cur; });
+        sel.value = keep ? cur : '';
+      }
+    }
+
+    function reloadPool(silent) {
+      recs = (state.records || []).slice();
+      rebuildZones();
+      refresh();
+      if (!recs.length && !silent) {
+        var box = $('t2students');
+        if (box) box.innerHTML = '<div class="hint" style="padding:10px">⚠️ مفيش طلبة محمّلين — ' +
+          'اضغط 🔄 أو أعد تحميل الصفحة.</div>';
+      }
     }
 
     function pool() {
@@ -5928,6 +5962,25 @@
     function refresh() { drawPool(); drawJourney(); drawPreview(); drawModes(); }
 
     if ($('t2zone')) $('t2zone').onchange = refresh;
+    /* 🔄 إعادة تحميل الطلبة من الشيت + إعادة بناء المناطق */
+    if ($('t2zreload')) {
+      $('t2zreload').onclick = function () {
+        this.disabled = true;
+        var btn = this;
+        showBanner('… بحدّث قائمة الطلبة');
+        Promise.resolve(STORE.loadSheets())
+          .then(function () { buildRecords(); applyFilter(); reloadPool(); })
+          .catch(function () { reloadPool(); })
+          .then(function () { btn.disabled = false; });
+      };
+    }
+    /* لو السجلات لسه فاضية (تحميل متأخر) نعيد المحاولة تلقائيًا */
+    if (!recs.length) {
+      showBanner('… بجيب الطلبة من الشيت');
+      Promise.resolve(STORE.loadSheets())
+        .then(function () { buildRecords(); applyFilter(); reloadPool(); })
+        .catch(function () {});
+    }
     if ($('t2find')) {
       var t2t;
       $('t2find').addEventListener('input', function () {

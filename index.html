@@ -298,6 +298,9 @@
     display:flex; flex-direction:column; min-height:0; min-width:0; overflow:visible}
   .tour2 .pane .t2list{flex:1 1 auto; min-height:110px; max-height:30vh}
   .tour2 .pane .t2foot{margin-top:auto}
+  .t2zrow{display:flex; gap:6px; align-items:center}
+  .t2zrow select{flex:1 1 auto; min-width:0}
+  .t2zrow .btn.sm{flex:0 0 auto; padding:5px 9px}
   /* شاشات قصيرة: نصغّر الخريطة والقوايم بدل ما الزراير تنزل تحت بعض */
   @media (max-height:720px){
     .tour2 .t2map{height:104px}
@@ -984,10 +987,10 @@
 </div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script src="config.js?v=41"></script>
-<script src="data.js?v=41"></script>
-<script src="auth.js?v=41"></script>
-<script src="app.js?v=41"></script>
+<script src="config.js?v=42"></script>
+<script src="data.js?v=42"></script>
+<script src="auth.js?v=42"></script>
+<script src="app.js?v=42"></script>
 <script>
 /* لو صفحة HTML قديمة محفوظة في الكاش: نعيد التحميل مرة واحدة بعنوان جديد */
 setTimeout(function () {
