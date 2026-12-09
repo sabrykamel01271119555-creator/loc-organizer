@@ -1380,10 +1380,19 @@
       var zoom = this.map.getZoom();
       CLUSTER.group(records, zoom, this.map.getCenter().lat).forEach(function (g) {
         if (g.items.length > 1) {
-          var size = g.items.length > 9 ? 36 : 31;
+          var size = g.items.length > 9 ? 38 : 33;
+          /* حالة التجميعة: كلها معتمدة / كلها تقديرية / مختلطة */
+          var conf = 0, rawc = 0;
+          g.items.forEach(function (it) { if (it.fixed || it.reviewed) conf++; else rawc++; });
+          var cst = (rawc === 0) ? ' ok' : (conf === 0 ? ' raw' : ' mix');
           var cicon = L.divIcon({
             className: 'pinwrap', iconSize: [size, size], iconAnchor: [size / 2, size / 2],
-            html: '<div class="cluster" style="background:' + g.color + ';width:' + size + 'px;height:' + size + 'px">' + g.label + '</div>'
+            html: '<div class="cluster' + cst + '"' +
+              ((cst === ' raw')
+                ? ' style="background:#fff3d6;border-color:' + g.color + ';color:' + g.color +
+                  ';width:' + size + 'px;height:' + size + 'px"'
+                : ' style="background:' + g.color + ';width:' + size + 'px;height:' + size + 'px"') +
+              '>' + g.label + '</div>'
           });
           var cm = L.marker([g.lat, g.lng], { icon: cicon, title: g.items.length + ' عنوان هنا' }).addTo(self.layer);
           cm.on('click', function () { self.fitItems(g.items); });
@@ -1392,11 +1401,16 @@
         var r = g.items[0];
         var icon = L.divIcon({
           className: 'pinwrap', iconSize: [28, 30], iconAnchor: [14, 28], popupAnchor: [0, -26],
-          html: '<div class="pin' + (r.tight ? ' tight' : '') +
-                ((r.fixed || r.reviewed) ? ' ok' : ' raw') + '" style="background:' + r.color +
-                '"><span>' + r.no + '</span></div>'
+          html: (function (conf) {
+            return '<div class="pin' + (r.tight ? ' tight' : '') + (conf ? ' ok' : ' raw') +
+              '" style="background:' + (conf ? r.color : '#fff') +
+              ';border-color:' + (conf ? '#fff' : r.color) +
+              ';color:' + (conf ? '#fff' : r.color) + '">' +
+              '<span>' + r.no + '</span></div>';
+          })(!!(r.fixed || r.reviewed))
         });
-        var m = L.marker([r.lat, r.lng], { icon: icon, draggable: true, title: r.name, riseOnHover: true });
+        var m = L.marker([r.lat, r.lng], { icon: icon, draggable: true, riseOnHover: true,
+          title: r.name + ((r.fixed || r.reviewed) ? ' — معتمد ✓' : ' — تقديري، لسه ماتراجعش ؟') });
         m.addTo(self.layer);
         m.bindPopup(popupHTML(r), { maxWidth: 290, minWidth: 235, autoPan: true });
         m.on('dragend', function () { var p = m.getLatLng(); applyFix(r.id, p.lat, p.lng); });
@@ -1784,8 +1798,8 @@
     d.className = 'maplegend';
     d.setAttribute('data-tip', 'الدائرة الكاملة بحلقة خضراء = موقع معتمد أو مراجَع، ' +
       'والدائرة المتقطّعة = موقع لسه محتاج مراجعة');
-    d.innerHTML = '<span><i class="ok"></i><b>معتمد</b></span>' +
-      '<span><i class="raw"></i>لم يُراجَع</span>';
+    d.innerHTML = '<span><i class="ok"></i><b>معتمد ✓</b></span>' +
+      '<span><i class="raw"></i>تقديري ؟</span>';
     host.appendChild(d);
   }
 

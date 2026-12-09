@@ -806,23 +806,46 @@
   .cluster{
     border-radius:50%; color:#fff; font-weight:700; display:grid; place-items:center;
     border:2.5px solid #fff; box-shadow:0 3px 10px rgba(0,0,0,.35); font-size:13.5px;
-    font-family:"Segoe UI",Tahoma,sans-serif; letter-spacing:-.2px;
+    font-family:"Segoe UI",Tahoma,sans-serif; letter-spacing:-.2px; position:relative;
   }
+  .cluster.ok{box-shadow:0 0 0 2px #fff, 0 0 0 5px rgba(43,138,62,.9), 0 3px 10px rgba(0,0,0,.4)}
+  .cluster.ok::after{content:'¹3'; position:absolute; width:19px; height:19px; border-radius:50%;
+    background:#1e7a35; color:#fff; border:2px solid #fff; right:-8px; top:-8px; font-size:13px;
+    font-weight:800; display:grid; place-items:center; line-height:1; font-family:"Segoe UI",Tahoma,sans-serif;
+    box-shadow:0 1px 3px rgba(0,0,0,.4)}
+  .cluster.raw{border-width:2.5px; border-style:dashed; box-shadow:0 2px 8px rgba(0,0,0,.3)}
+  .cluster.raw::after{content:'1F'; position:absolute; width:19px; height:19px; border-radius:50%;
+    background:#c92a2a; color:#fff; border:2px solid #fff; right:-8px; top:-8px; font-size:14px;
+    font-weight:800; display:grid; place-items:center; line-height:1; font-family:"Segoe UI",Tahoma,sans-serif;
+    box-shadow:0 1px 3px rgba(0,0,0,.4)}
+  .cluster.mix::after{content:'1F'; position:absolute; width:19px; height:19px; border-radius:50%;
+    background:#c92a2a; color:#fff; border:2px solid #fff; right:-8px; top:-8px; font-size:14px;
+    font-weight:800; display:grid; place-items:center; line-height:1; font-family:"Segoe UI",Tahoma,sans-serif;
+    box-shadow:0 1px 3px rgba(0,0,0,.4)}
   .pin.tight{width:20px;height:20px}
   /* موقع معتمد (يدوي/مراجَع) = دائرة كاملة بحلقة بيضا وعلامة ✓
      موقع لسه ماتراجعش = خط متقطّع + لون أفتح + من غير علامة */
-  .pin.ok{border-color:#fff; box-shadow:0 0 0 2px #ffffff, 0 0 0 4px rgba(43,138,62,.55), 0 3px 8px rgba(0,0,0,.35)}
-  .pin.ok::after{content:''; position:absolute; width:7px; height:7px; border-radius:50%;
-    background:#2b8a3e; border:1.5px solid #fff; right:-3px; top:-3px}
-  .pin.raw{border-style:dashed; border-color:#ffffffdd; opacity:.92;
-    box-shadow:0 2px 5px rgba(0,0,0,.28)}
+  .pin.ok{box-shadow:0 0 0 2px #fff, 0 0 0 5px rgba(43,138,62,.9), 0 3px 10px rgba(0,0,0,.42)}
+  .pin.ok::after{content:'¹3'; position:absolute; width:19px; height:19px; border-radius:50%;
+    background:#1e7a35; color:#fff; border:2px solid #fff; right:-8px; top:-8px;
+    font-size:13px; font-weight:800; display:grid; place-items:center; line-height:1;
+    transform:rotate(-45deg); font-family:"Segoe UI",Tahoma,sans-serif;
+    box-shadow:0 1px 3px rgba(0,0,0,.4)}
+  .pin.raw{background:#fff3d6 !important; border-width:2.5px; border-style:dashed;
+    box-shadow:0 2px 8px rgba(0,0,0,.32)}
+  .pin.raw span{color:inherit !important; font-size:12px; font-weight:800}
+  .pin.raw::after{content:'1F'; position:absolute; width:19px; height:19px; border-radius:50%;
+    background:#c92a2a; color:#fff; border:2px solid #fff; right:-8px; top:-8px;
+    font-size:14px; font-weight:800; display:grid; place-items:center; line-height:1;
+    transform:rotate(-45deg); font-family:"Segoe UI",Tahoma,sans-serif;
+    box-shadow:0 1px 3px rgba(0,0,0,.4)}
   .maplegend{position:absolute; bottom:10px; right:10px; z-index:500; background:#fffffff2;
     border:1px solid var(--line); border-radius:9px; padding:5px 8px; font-size:10.5px;
     color:#3b4a63; display:flex; gap:10px; align-items:center; box-shadow:0 4px 14px rgba(13,26,47,.12)}
   .maplegend i{display:inline-block; width:12px; height:12px; border-radius:50%;
     background:#1f3864; vertical-align:-2px; margin-inline-end:4px}
-  .maplegend i.ok{box-shadow:0 0 0 1.5px #fff, 0 0 0 3px rgba(43,138,62,.55)}
-  .maplegend i.raw{background:#8fa5c4; border:1.5px dashed #fff}
+  .maplegend i.ok{background:#1f3864; box-shadow:0 0 0 1.5px #fff, 0 0 0 3px rgba(43,138,62,.8)}
+  .maplegend i.raw{background:#fff; border:2px solid #1f3864}
   .maplegend b{font-weight:700}
   .pin.tight span{font-size:9px}
   .leaflet-popup-content{margin:10px 12px; font-family:inherit; direction:rtl}
@@ -1085,10 +1108,10 @@
 </div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script src="config.js?v=53"></script>
-<script src="data.js?v=53"></script>
-<script src="auth.js?v=53"></script>
-<script src="app.js?v=53"></script>
+<script src="config.js?v=54"></script>
+<script src="data.js?v=54"></script>
+<script src="auth.js?v=54"></script>
+<script src="app.js?v=54"></script>
 <script>
 /* لو صفحة HTML قديمة محفوظة في الكاش: نعيد التحميل مرة واحدة بعنوان جديد */
 setTimeout(function () {
