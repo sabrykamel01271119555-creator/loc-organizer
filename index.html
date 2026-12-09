@@ -884,6 +884,10 @@
       <div class="hgroup admin" data-g="admin" id="adminGroup">
         <span class="glabel">المسؤول</span>
         <button class="btn" id="btnGeocode" title="تحديد مواقع الطلبة تلقائيًا من العنوان عبر Google Geocoding">🎯 تحديد تلقائي</button>
+        <span class="netwrap">
+          <button class="btn" id="btnUsersAdmin" data-tip="إدارة المستخدمين: إضافة حساب، تغيير الصلاحية، إيقاف/تفعيل، كلمة سر، وحذف">👥 المستخدمون</button>
+          <span class="netpend" id="cntUsersReq" hidden>٠</span>
+        </span>
         <button class="btn" id="btnDataAdmin" title="حذف الزيارات/الرحلات بأمان (مسؤول)">🧹 البيانات</button>
         <button class="btn primary" id="btnSettings">⚙️ الإعدادات</button>
         <button class="btn ghost" id="btnLogout" title="خروج ودخول بحساب صف آخر">🚪 خروج</button>
@@ -1015,10 +1019,10 @@
 </div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script src="config.js?v=46"></script>
-<script src="data.js?v=46"></script>
-<script src="auth.js?v=46"></script>
-<script src="app.js?v=46"></script>
+<script src="config.js?v=47"></script>
+<script src="data.js?v=47"></script>
+<script src="auth.js?v=47"></script>
+<script src="app.js?v=47"></script>
 <script>
 /* لو صفحة HTML قديمة محفوظة في الكاش: نعيد التحميل مرة واحدة بعنوان جديد */
 setTimeout(function () {

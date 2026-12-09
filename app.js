@@ -3168,10 +3168,7 @@
 
   function cloudSetupBlock() {
     if (!API.enabled()) return '';
-    var h = '<div class="field"><label>🔔 طلبات الصلاحية <span id="reqCount" class="pill">0</span></label>' +
-        '<div class="hint">أي مستخدم يدخل لأول مرة يُرسل طلبًا ببريهذا الإلكتروني — وافق عليه واختر صفّه أو ارفضه.</div>' +
-        '<div id="reqList" class="hint">… جاري التحميل</div>' +
-        '<div class="hint" id="reqMsg"></div></div>';
+    var h = '';
 
     h += '<div class="field"><label>☁️ Google Sheets</label><div class="hint">' +
       'الحفظ والقراءة من الشيت. ' +
@@ -3263,44 +3260,42 @@
         '</div>' +
         '<div class="hint" id="waMsg" style="min-height:18px"></div></div>';
 
-      h += '<div class="field"><label>🛡️ مسؤول النظام</label>' +
-        '<div class="hint">حسابك مسؤول نظام — تقدر تدير الحسابات وحذف البيانات.</div>' +
-        '<div style="margin:6px 0"><button class="btn primary" id="btnUsersAdmin">👥 إدارة المستخدمين</button></div>' +
-        '<div class="hint">تاب <b>users</b> مخفي ومحمي — التعديل من هنا فقط. ' +
-        'كلمة السر بتتخزن مجزّأة (hash + salt).</div>' +
-        '<div id="admList" class="hint">… جاري التحميل</div>' +
-        '<div class="improw">' +
-          '<input type="email" id="admEmail" placeholder="name@gmail.com" />' +
-          '<select id="admGrade">' +
-            [0, 1, 2, 3, 4, 5, 6].map(function (g) {
-              return '<option value="' + g + '">' + esc(gradeLabel(g)) + '</option>';
-            }).join('') +
-          '</select>' +
-          '<input type="text" id="admName" placeholder="الاسم (اختياري)" />' +
-          '<input type="password" id="admPass" placeholder="كلمة سر (6+ حروف)" />' +
-          '<button class="sbtn set" id="admAdd">➕ أضف مستخدم</button>' +
-        '</div>' +
-        '<div class="hint" id="admMsg"></div></div>';
     }
     return h;
   }
 
+  /* عدّاد طلبات المستخدمين الجديدة على زرار «إدارة المستخدمين» */
+  var REQ_POLL = null;
   function syncReqBadge() {
-    var b = document.getElementById('btnSettings');
-    if (!b) return;
-    var mark = function (n) {
-      var base = '⚙️ الإعدادات';
-      b.innerHTML = n > 0 ? base + ' <span class="pill" style="background:#d9480f">' + digit(n) + '</span>' : base;
-      b.title = n > 0 ? (digit(n) + ' طلب صلاحية مستني') : 'الإعدادات';
+    var b = document.getElementById('btnUsersAdmin');
+    var badge = document.getElementById('cntUsersReq');
+    var set = function (n) {
+      if (badge) {
+        badge.hidden = !(n > 0);
+        badge.textContent = n > 0 ? digit(n) : '';
+      }
+      if (b) {
+        b.setAttribute('data-tip', n > 0
+          ? ('إدارة المستخدمين — فيه ' + n + ' طلب صلاحية جديد مستني الموافقة')
+          : 'إدارة المستخدمين: إضافة حساب، تغيير الصلاحية، إيقاف/تفعيل، كلمة سر، وحذف');
+      }
     };
-    mark(0);
-    if (!isAdmin() || !API.enabled()) return;
+    set(0);
+    if (!isAdmin() || !API.enabled() || NET.offline()) return;
     var q = API.authParams(); q.action = 'admin.requests';
     API.get(q, 12000).then(function (r) {
-      mark(r && r.ok && r.pending ? r.pending.length : 0);
+      set(r && r.ok && r.pending ? r.pending.length : 0);
     }).catch(function () {});
   }
   window.__syncReqBadge = syncReqBadge;
+  function startReqPolling() {
+    if (REQ_POLL) return;
+    REQ_POLL = setInterval(function () {
+      if (document.hidden) return;
+      syncReqBadge();
+    }, 60000);
+  }
+  window.__startReqPolling = startReqPolling;
 
   function beep() {
     try {
@@ -3492,118 +3487,6 @@
       };
     }
 
-    if ($('reqList')) {
-      var reqRefresh = function () {
-        var q = API.authParams(); q.action = 'admin.requests';
-        API.get(q, 15000).then(function (res) {
-          var list = (res && res.ok && res.pending) || [];
-          var badge = $('reqCount');
-          if (badge) {
-            badge.textContent = digit(list.length);
-            badge.style.background = list.length ? '#d9480f' : '#adb5bd';
-          }
-          if (!list.length) { $('reqList').innerHTML = '✅ لا توجد طلبات مستنية'; return; }
-          $('reqList').innerHTML = '<table class="famtbl" style="width:100%"><thead><tr>' +
-            '<th>البريد الإلكتروني</th><th>الاسم</th><th>الصف المطلوب</th><th>ملاحظة</th><th>الوقت</th><th></th></tr></thead><tbody>' +
-            list.map(function (r) {
-              var g = Number(r.grade);
-              return '<tr><td style="direction:ltr;text-align:left">' + esc(r.email) +
-                (r.verified ? ' <span title="بريد موثّق من Google">✅</span>' : '') + '</td>' +
-                '<td>' + esc(r.name || '—') + '</td>' +
-                '<td><select data-req-grade="' + esc(r.email) + '">' +
-                  [1, 2, 3, 4, 5, 6].map(function (x) {
-                    return '<option value="' + x + '"' + (x === g ? ' selected' : '') + '>' +
-                      esc(gradeLabel(x)) + '</option>';
-                  }).join('') + '</select></td>' +
-                '<td>' + esc(r.note || '—') + '</td>' +
-                '<td>' + esc(String(r.at || '').slice(0, 16).replace('T', ' ')) + '</td>' +
-                '<td style="white-space:nowrap">' +
-                  '<button class="sbtn set" data-req-ok="' + esc(r.email) + '">✅ موافقة</button> ' +
-                  '<button class="sbtn" data-req-no="' + esc(r.email) + '">✖ رفض</button></td></tr>';
-            }).join('') + '</tbody></table>';
-
-          Array.prototype.forEach.call(document.querySelectorAll('[data-req-ok]'), function (b) {
-            b.onclick = function () {
-              var em = b.getAttribute('data-req-ok');
-              var sel = document.querySelector('[data-req-grade="' + em + '"]');
-              var q2 = API.authParams(); q2.action = 'admin.approve';
-              q2.email = em; q2.grade = (sel && sel.value) || 1;
-              b.disabled = true; b.textContent = '…';
-              API.get(q2, 15000).then(function (r) {
-                $('reqMsg').textContent = r && r.ok
-                  ? '✅ تمت الموافقة على ' + em + ' (' + gradeLabel(Number(q2.grade)) + ') — يقدر يدخل الآن'
-                  : '⚠️ ' + ((r && r.error) || 'فشل');
-                reqRefresh(); syncReqBadge();
-                if ($('admList') && window.__admRefresh) window.__admRefresh();
-              });
-            };
-          });
-          Array.prototype.forEach.call(document.querySelectorAll('[data-req-no]'), function (b) {
-            b.onclick = function () {
-              if (!confirm('رفض طلب ' + b.getAttribute('data-req-no') + '؟')) return;
-              var q3 = API.authParams(); q3.action = 'admin.reject';
-              q3.email = b.getAttribute('data-req-no');
-              API.get(q3, 15000).then(function (r) {
-                $('reqMsg').textContent = r && r.ok ? '✖ اترفض' : '⚠️ ' + ((r && r.error) || '');
-                reqRefresh(); syncReqBadge();
-              });
-            };
-          });
-        }).catch(function (e) { $('reqList').textContent = '⚠️ ' + e.message; });
-      };
-      window.__reqRefresh = reqRefresh;
-      reqRefresh();
-    }
-
-    if ($('admAdd')) {
-      var refresh = function () {
-        var q = API.authParams(); q.action = 'admin.users';
-        API.get(q, 15000).then(function (res) {
-          if (!res || !res.ok) { $('admList').textContent = '⚠️ ' + ((res && res.error) || 'فشل'); return; }
-          $('admList').innerHTML = '<table class="famtbl" style="width:100%"><thead><tr>' +
-            '<th>البريد الإلكتروني</th><th>الصلاحية</th><th>الاسم</th><th>الحالة</th><th></th></tr></thead><tbody>' +
-            (res.users || []).map(function (u) {
-              return '<tr><td style="direction:ltr;text-align:left">' + esc(u.email) + '</td>' +
-                '<td>' + esc(gradeLabel(u.grade)) + '</td><td>' + esc(u.name || '—') + '</td>' +
-                '<td>' + (u.active ? '✅' : '⛔') + '</td>' +
-                '<td><button class="sbtn" data-adm-off="' + esc(u.email) + '" data-v="' + (u.active ? '0' : '1') + '">' +
-                (u.active ? '⛔ إيقاف' : '✅ تشغيل') + '</button></td></tr>';
-            }).join('') + '</tbody></table>';
-          Array.prototype.forEach.call(document.querySelectorAll('[data-adm-off]'), function (b) {
-            b.onclick = function () {
-              var q2 = API.authParams(); q2.action = 'admin.setActive';
-              q2.email = b.getAttribute('data-adm-off');
-              q2.active = b.getAttribute('data-v');
-              API.get(q2, 15000).then(function (r) {
-                $('admMsg').textContent = r && r.ok ? '✅ اتحدّث' : '⚠️ ' + ((r && r.error) || '');
-                refresh();
-              });
-            };
-          });
-        }).catch(function (e) { $('admList').textContent = '⚠️ ' + e.message; });
-      };
-      window.__admRefresh = refresh;      /* الموافقة على طلب بتحدّث جهؤلاء المستخدمين */
-      refresh();
-      $('admAdd').onclick = function () {
-        var email = ($('admEmail').value || '').trim();
-        var pass = ($('admPass').value || '');
-        if (email.indexOf('@') < 0) { alert('اكتب بريدًا إلكترونيًا صحيحًا'); return; }
-        if (pass.length < 6) { alert('كلمة السر 6 حروف على الأقل'); return; }
-        var q = API.authParams(); q.action = 'admin.addUser';
-        q.email = email; q.grade = $('admGrade').value;
-        q.name = ($('admName').value || '').trim(); q.pass = pass;
-        $('admMsg').textContent = '… بضيف';
-        API.get(q, 20000).then(function (res) {
-          if (res && res.ok) {
-            $('admMsg').innerHTML = '✅ تمت الإضافة: <b>' + esc(res.email) + '</b> — ' + esc(gradeLabel(res.grade));
-            $('admEmail').value = ''; $('admName').value = ''; $('admPass').value = '';
-            refresh();
-          } else {
-            $('admMsg').textContent = '⚠️ ' + ((res && res.error) || 'فشل');
-          }
-        }).catch(function (e) { $('admMsg').textContent = '⚠️ ' + e.message; });
-      };
-    }
   }
 
   /* ------------------------------------------------------------------ */
@@ -4101,6 +3984,7 @@
             .then(function () {
               render(ok ? ('✅ اتسمح لـ ' + em + ' — الحساب جاهز للدخول')
                         : ('✅ اترفض طلب ' + em));
+              if (window.__syncReqBadge) window.__syncReqBadge();
             })
             .catch(function (e) { msg('⚠️ ' + e.message, false); });
         };
@@ -6995,7 +6879,9 @@
     };
     $('btnExport').onclick = exportModal;
     initTooltips();
-        if ($('btnNet')) {
+    if (window.__syncReqBadge) setTimeout(window.__syncReqBadge, 2500);
+    if (window.__startReqPolling) window.__startReqPolling();
+    if ($('btnNet')) {
       $('btnNet').onclick = function () {
         if (NET.offline() && NET.count()) { NET.review(); return; }
         if (!NET.offline() && NET.count()) { NET.review(); return; }
