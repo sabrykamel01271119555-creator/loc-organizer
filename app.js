@@ -509,9 +509,9 @@
         if (!confirm('تأكيد نهائي: التعديلات دي مش هتتحفظ في الشيت.')) return;
         NET.queue = [];
         NET._save();
+        NET.mode = 'auto'; NET._saveMode();
         NET.ui();
         closeModal();
-        NET.mode = 'auto'; NET._saveMode(); NET.ui();
         showBanner('🗑️ اترفض رفع ' + n + ' تعديل — رجعت أونلاين والبيانات من الشيت');
         Promise.resolve(STORE.loadSheets()).then(function () { return JOURNEYS.reload(); })
           .then(function () {
@@ -522,16 +522,19 @@
       };
       $('nrGo').onclick = function () {
         closeModal();
+        /* الشبكة لازم تتفتح للرفع، لكن الزرار يفضل «أوفلاين» لحد ما الصندوق يفضى */
         NET.mode = 'auto'; NET._saveMode(); NET.ui();
         showBanner('⬆️ برفع ' + n + ' تعديل للشيت…');
         NET.flush().then(function (fr) {
           if (fr && fr.ok === false && !fr.busy) {
+            NET.mode = 'offline'; NET._saveMode(); NET.ui();   /* نرجع أوفلاين لحد ما تتحل */
             NET.review();     /* نرجّعه لنافذة المراجعة ونبيّن سبب الفشل */
             return null;
           }
           return STORE.loadSheets().then(function () { return JOURNEYS.reload(); });
         }).then(function () {
           if (NET.lastError) return;
+          NET.mode = 'auto'; NET._saveMode();
           OFFLINE.clear();
           buildRecords(); buildStatusChips(); buildVisitChips(); applyFilter();
           if (typeof syncJourneysUI === 'function') syncJourneysUI();
@@ -602,15 +605,17 @@
       var b = document.getElementById('btnNet');
       if (b) {
         var n0 = NET.queue.length;
-        b.classList.toggle('off', NET.offline());
+        /* طول ما فيه تعديلات ماترفعتش (أو ماتجاهلتش) الزرار بيفضل «أوفلاين» */
+        var looksOff = NET.offline() || n0 > 0;
+        b.classList.toggle('off', looksOff);
         b.classList.toggle('pend', n0 > 0);
-        b.innerHTML = NET.offline() ? '📴 أوفلاين' : '🌐 أونلاين';
+        b.innerHTML = looksOff ? '📴 أوفلاين' : '🌐 أونلاين';
         var inf0 = OFF_LABEL();
-        b.setAttribute('data-tip', NET.offline()
-          ? ('وضع أوفلاين' + (inf0 ? ' — ' + inf0 : '') +
-             '. اضغط للرجوع أونلاين ورفع التعديلات' + (n0 ? ' (' + n0 + ' تعديل مستني)' : ''))
-          : (n0 ? ('فيه ' + n0 + ' تعديل محفوظ محليًا — اضغط للرفع للشيت')
-               : 'متصل بالشيت. اضغط للشغل أوفلاين من غير نت'));
+        b.setAttribute('data-tip', looksOff
+          ? ((n0
+              ? ('وضع أوفلاين — فيه ' + n0 + ' تعديل لسه مااترفعش، اضغط للمراجعة والرفع')
+              : ('وضع أوفلاين' + (inf0 ? ' — ' + inf0 : '') + '. اضغط للرجوع أونلاين')))
+          : 'متصل بالشيت. اضغط للشغل أوفلاين من غير نت');
       }
       var badge = document.getElementById('netPend');
       if (badge) {
