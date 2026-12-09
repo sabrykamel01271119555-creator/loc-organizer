@@ -2741,7 +2741,11 @@
 
   function openModal(title, body, foot, opts) {
     var sheet = $('modal').querySelector('.sheet');
-    if (sheet) sheet.classList.toggle('wide', !!(opts && opts.wide));
+    if (sheet) {
+      sheet.classList.toggle('wide', !!(opts && opts.wide));
+      sheet.classList.toggle('livewin', !!(opts && opts.live));
+    }
+    $('modal').classList.toggle('liveopen', !!(opts && opts.live));
     $('modalTitle').textContent = title;
     $('modalBody').innerHTML = body;
     $('modalBody').scrollTop = 0;
@@ -2754,6 +2758,7 @@
       VAR_CLEANUP_LIVE = null;
     }
     $('modal').classList.remove('show');
+    $('modal').classList.remove('liveopen');
   }
 
   /* ------------------------------------------------------------------ */
@@ -3853,6 +3858,15 @@
     };
 
     var body =
+      '<div class="lrotate" id="lvRotate">' +
+        '<div class="ico">📱</div>' +
+        '<b>لفّ الموبايل بالعرض (أفقي)</b>' +
+        '<span>كده الخريطة والخطوة الجاية بيبانوا أوضح وأكبر. لو مش قادر تلفّه كمّل عادي.</span>' +
+        '<div class="row">' +
+          '<button class="btn sm primary" id="lvRotateGo">🔄 شغّل العرض الأفقي</button>' +
+          '<button class="btn sm ghost" id="lvRotateKeep">كمّل كده</button>' +
+        '</div>' +
+      '</div>' +
       '<div class="livehead">' +
         '<div class="livename">🧭 ' + esc(name) + ' · ' + esc(fmtDMY(j.date)) + '</div>' +
         '<div class="livesub">' + (j.servants ? ('🧑‍🏫 ' + esc(j.servants) + ' · ') : '') +
@@ -3866,7 +3880,38 @@
     openModal('🧭 ملاحة الرحلة', body,
       '<button class="btn primary" id="lvOk">✅ وصلت — سجّل الزيارة</button>' +
       '<button class="btn" id="lvSkip">⏭️ تخطّي</button>' +
-      '<button class="btn ghost" id="lvEnd">⏹️ إنهاء</button>', { wide: true });
+      '<button class="btn ghost" id="lvEnd">⏹️ إنهاء</button>', { wide: true, live: true });
+
+    /* الموبايل: نشجّع العرض الأفقي، ونظبط الخريطة مع أي دوران */
+    function onRotate() {
+      var sh = document.querySelector('#modal .sheet');
+      if (sh) {
+        var land = window.matchMedia('(orientation: landscape)').matches;
+        sh.classList.toggle('landscape', land);
+      }
+      setTimeout(function () { if (live) { try { live.invalidateSize(); } catch (e) {} } }, 250);
+    }
+    window.addEventListener('orientationchange', onRotate);
+    window.addEventListener('resize', onRotate);
+    onRotate();
+    if ($('lvRotateKeep')) {
+      $('lvRotateKeep').onclick = function () { var b = $('lvRotate'); if (b) b.style.display = 'none'; };
+    }
+    if ($('lvRotateGo')) {
+      $('lvRotateGo').onclick = function () {
+        var done = false;
+        try {
+          if (screen.orientation && screen.orientation.lock) {
+            screen.orientation.lock('landscape').then(function () { done = true; }).catch(function () {});
+          }
+        } catch (e) {}
+        if (!done) {
+          showBanner('لفّ الموبايل بيدك بالعرض — كده الشاشة هتبقى أوضح');
+        }
+        var b = $('lvRotate'); if (b) b.style.display = 'none';
+        setTimeout(function () { if (live) { try { live.invalidateSize(); } catch (e) {} } }, 500);
+      };
+    }
 
     function dist(a, b) { return haversine(a, b); }
 
