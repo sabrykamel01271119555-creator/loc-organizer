@@ -475,23 +475,42 @@
       });
     },
 
-    /* شريط الحالة في الهيدر */
+    /* شريط الحالة في الهيدر: الزر + عدّاد التعديلات المعلّقة */
+    labels: { saveJourney: 'حفظ رحلة', deleteJourney: 'حذف رحلة',
+      completeJourney: 'إتمام رحلة', addVisit: 'إضافة زيارة', deleteVisit: 'حذف زيارة' },
+    summary: function () {
+      var by = {}, parts = [];
+      NET.queue.forEach(function (o) { by[o.a] = (by[o.a] || 0) + 1; });
+      Object.keys(by).forEach(function (a) {
+        parts.push((NET.labels[a] || a) + ' ×' + by[a]);
+      });
+      return parts.join(' · ');
+    },
     ui: function () {
       var b = document.getElementById('btnNet');
-      if (!b) return;
-      var n = NET.queue.length;
-      b.classList.toggle('off', NET.offline());
-      b.classList.toggle('pend', n > 0);
-      b.innerHTML = NET.offline()
-        ? '📴 أوفلاين' + (n ? ' <b>(' + digit(n) + ')</b>' : '')
-        : (n ? '⬆️ رفع <b>(' + digit(n) + ')</b>' : '🌐 أونلاين');
-      var inf = OFF_LABEL();
-      b.setAttribute('data-tip', NET.offline()
-        ? 'وضع أوفلاين' + (inf ? ' — ' + inf : '') +
-          ': الشغل بيتحفظ على الجهاز. اضغط للرجوع أونلاين ورفع التعديلات' +
-          (n ? ' (' + n + ' تعديل مستني)' : '')
-        : (n ? 'فيه ' + n + ' تعديل محفوظ محليًا — اضغط للرفع للشيت'
-             : 'متصل بالشيت. اضغط للشغل أوفلاين من غير نت'));
+      if (b) {
+        var n0 = NET.queue.length;
+        b.classList.toggle('off', NET.offline());
+        b.classList.toggle('pend', n0 > 0);
+        b.innerHTML = NET.offline() ? '📴 أوفلاين' : '🌐 أونلاين';
+        var inf0 = OFF_LABEL();
+        b.setAttribute('data-tip', NET.offline()
+          ? ('وضع أوفلاين' + (inf0 ? ' — ' + inf0 : '') +
+             '. اضغط للرجوع أونلاين ورفع التعديلات' + (n0 ? ' (' + n0 + ' تعديل مستني)' : ''))
+          : (n0 ? ('فيه ' + n0 + ' تعديل محفوظ محليًا — اضغط للرفع للشيت')
+               : 'متصل بالشيت. اضغط للشغل أوفلاين من غير نت'));
+      }
+      var badge = document.getElementById('netPend');
+      if (badge) {
+        var n = NET.queue.length;
+        badge.hidden = n === 0;
+        badge.textContent = n ? digit(n) : '';
+        badge.className = 'netpend' + (n ? '' : ' now');
+        badge.setAttribute('data-tip', n
+          ? ('فيه ' + n + ' تعديل اتعمل أوفلاين ولسه محتاج يترفع للشيت: ' + NET.summary() +
+             (NET.offline() ? ' — هيترفع لما ترجع أونلاين' : ' — اضغط الزرار للرفع'))
+          : 'مفيش تعديلات معلّقة');
+      }
     }
   };
 

@@ -225,6 +225,12 @@
   .btn.net.off{background:#b3231b; border-color:#b3231b}
   .btn.net.off:hover{background:#95180f}
   .btn.net.pend{box-shadow:0 0 0 2px #ffd76a inset}
+  .netwrap{position:relative; display:inline-flex}
+  .netpend{position:absolute; top:-7px; left:-7px; min-width:18px; height:18px; padding:0 5px;
+    border-radius:999px; background:#ffb703; color:#3a2300; font-size:11px; font-weight:700;
+    display:grid; place-items:center; box-shadow:0 1px 4px rgba(0,0,0,.35); direction:ltr}
+  .netpend[hidden]{display:none}
+  .netpend.now{background:#e8f7ee; color:#0b6b2f}
   .tip{position:fixed; z-index:9999; max-width:280px; pointer-events:none;
     background:#0d1a2f; color:#fff; font-size:11.5px; line-height:1.6; direction:rtl;
     padding:6px 10px; border-radius:8px; box-shadow:0 8px 24px rgba(13,26,47,.28);
@@ -865,7 +871,10 @@
       <div class="hgroup" data-g="tools">
         <span class="glabel">الأدوات</span>
         <button class="btn" id="btnList">📋 القائمة</button>
-        <button class="btn net" id="btnNet" title="التبديل بين أونلاين وأوفلاين">🌐 أونلاين</button>
+        <span class="netwrap">
+          <button class="btn net" id="btnNet" title="التبديل بين أونلاين وأوفلاين">🌐 أونلاين</button>
+          <span class="netpend" id="netPend" hidden>٠</span>
+        </span>
         <button class="btn" id="btnJourneys" title="الرحلات: جديدة، تعديل، إتمام، حذف، ومساراتها">🚶 الرحلات <span class="n" id="cntJourneys">٠</span></button>
         <button class="btn" id="btnReview">✅ مراجعة سريعة</button>
         <button class="btn" id="btnDash">📊 إحصائيات</button>
@@ -1006,10 +1015,10 @@
 </div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script src="config.js?v=44"></script>
-<script src="data.js?v=44"></script>
-<script src="auth.js?v=44"></script>
-<script src="app.js?v=44"></script>
+<script src="config.js?v=45"></script>
+<script src="data.js?v=45"></script>
+<script src="auth.js?v=45"></script>
+<script src="app.js?v=45"></script>
 <script>
 /* لو صفحة HTML قديمة محفوظة في الكاش: نعيد التحميل مرة واحدة بعنوان جديد */
 setTimeout(function () {
