@@ -239,7 +239,7 @@
   /*      كل تعديل (إحداثيات / اعتماد / ملاحظة) بيتسجل هنا، وبيتحفظ في     */
   /*      المتصفح دايمًا + في الملف locations.json لما التطبيق يعمل على    */
   /*      السيرفر المحلي (node serve.js).                                  */
-  window.LOCORG_BUILD = '2026-12-08.2';
+  window.LOCORG_BUILD = '2026-12-08.3';
 
   /* ------------------------------------------------------------------ */
   function nowISO() { return new Date().toISOString(); }
@@ -471,7 +471,14 @@
             'data-tip="يشيل العملية دي من طابور الرفع (مش هتترفع)">✕</button></div></div>';
       }).join('');
 
+      var errBlock = NET.lastError
+        ? '<div class="uhint bad" style="font-weight:600">⚠️ آخر محاولة رفع فشلت: ' +
+          esc(NET.lastError) + '<br>لو فيها «Apps Script» أو «action غير معروف» لازم تنشر ' +
+          '<b>Code.gs</b> جديدة (Deploy ← Manage deployments ← Edit ← New version). ' +
+          'أو شيل العملية اللي فشلت بزر ✕ وجرّب تاني.</div>'
+        : '';
       var body =
+        errBlock +
         '<div class="uhint">التعديلات دي اتعملت وانت أوفلاين. اختار: ترفعها للشيت دلوقتي، ' +
           'أو تتجاهلها فتفضل على الجهاز بس (الشيت مايتغيّرش)، أو تفضل أوفلاين وتكمّل شغل.</div>' +
         '<div class="uchips"><span class="uchip warn">⬆️ ' + digit(n) + ' تعديل مستني الرفع</span>' +
@@ -517,9 +524,14 @@
         closeModal();
         NET.mode = 'auto'; NET._saveMode(); NET.ui();
         showBanner('⬆️ برفع ' + n + ' تعديل للشيت…');
-        NET.flush().then(function () {
+        NET.flush().then(function (fr) {
+          if (fr && fr.ok === false && !fr.busy) {
+            NET.review();     /* نرجّعه لنافذة المراجعة ونبيّن سبب الفشل */
+            return null;
+          }
           return STORE.loadSheets().then(function () { return JOURNEYS.reload(); });
         }).then(function () {
+          if (NET.lastError) return;
           OFFLINE.clear();
           buildRecords(); buildStatusChips(); buildVisitChips(); applyFilter();
           if (typeof syncJourneysUI === 'function') syncJourneysUI();
@@ -564,9 +576,11 @@
         NET.busy = false;
         NET.ui();
         if (failed) {
+          NET.lastError = failed;
           showBanner('⚠️ اترفع ' + sent + ' عملية، وفيه واحدة فشلت: ' + esc(failed));
           return { ok: false, sent: sent, error: failed };
         }
+        NET.lastError = '';
         showBanner('✅ اترفع ' + sent + ' تعديل للشيت');
         setSaveState('ok');
         return { ok: true, sent: sent };
