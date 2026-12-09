@@ -239,7 +239,7 @@
   /*      كل تعديل (إحداثيات / اعتماد / ملاحظة) بيتسجل هنا، وبيتحفظ في     */
   /*      المتصفح دايمًا + في الملف locations.json لما التطبيق يعمل على    */
   /*      السيرفر المحلي (node serve.js).                                  */
-  window.LOCORG_BUILD = '2026-12-08.4';
+  window.LOCORG_BUILD = '2026-12-08.5';
 
   /* ------------------------------------------------------------------ */
   function nowISO() { return new Date().toISOString(); }
@@ -755,7 +755,8 @@
         fatherPhone: String(p.fatherPhone || ''), mother: String(p.mother || ''),
         motherPhone: String(p.motherPhone || ''), notes: String(p.notes || ''),
         src: String(p.src || ''), xlsLat: p.xlsLat || '', xlsLng: p.xlsLng || '',
-        xlsTrust: String(p.xlsTrust || ''), fromSheet: true
+        xlsTrust: String(p.xlsTrust || ''), fromSheet: true,
+        gradeMissing: !!p.gradeMissing
       };
     },
     lastError: '',
@@ -1158,7 +1159,7 @@
         approxPos: !!saved.approx,
         fixed: (saved.lat != null && saved.lng != null) || xlsTrusted,
         reviewed: !!saved.reviewed,
-        restored: !!p.restored, fromSheet: !!p.fromSheet,
+        restored: !!p.restored, fromSheet: !!p.fromSheet, gradeMissing: !!p.gradeMissing,
         reviewedAt: saved.reviewedAt || '',
         reviewer: saved.reviewer || '',
         note: saved.note || ''
@@ -1166,6 +1167,7 @@
     });
     spreadDuplicates(state.records);
     markDense(state.records);
+    if (window.syncRestoredChip) window.syncRestoredChip();
 
     var vIdx = VISITS.index();
     state.records.forEach(function (r, i) {
@@ -1962,7 +1964,7 @@
     var tel = telHref(r.phone);
     var h = '<div class="card' + (state.activeId === r.id ? ' active' : '') +
             (r.reviewed ? ' reviewed' : '') + (state.selected[r.id] ? ' picked' : '') +
-            (r.restored ? ' restored' : '') +
+            (r.restored ? ' restored' : '') + (r.gradeMissing ? ' nograde' : '') +
             '" data-id="' + r.id + '">';
     h += '<div class="row1">';
     if (state.selMode) {
@@ -7664,6 +7666,17 @@
 
     if (window.__syncReqBadge) window.__syncReqBadge();   /* تنبيه المسؤول: طلبات صلاحية */
     window.syncRestoredChip = function () {
+      var ng = $('nogradeChip');
+      if (ng) {
+        var bad = (state.records || []).filter(function (r) { return r.gradeMissing; })
+          .map(function (r) { return r.name; });
+        ng.hidden = !bad.length;
+        ng.textContent = bad.length ? digit(bad.length) + ' صف ناقص' : '';
+        ng.setAttribute('data-tip', bad.length
+          ? ('دول في تاب people من غير «صف دراسي»، فمكانوش بيظهروا لأي حساب صف: ' +
+             bad.join(' · ') + ' — حدّد صفهم في الشيت')
+          : '');
+      }
       var el = $('restoredChip');
       if (!el) return;
       var names = (PEOPLE_SRC.missing || []).map(function (p) { return p.name; });
@@ -7830,6 +7843,24 @@
           return merged.length === all.length &&
                  S.PEOPLE_SRC.missing.length === all.length - 3 &&
                  merged[merged.length - 1].restored === true;
+        })());
+        t('restore: normalize keeps gradeMissing flag', (function () {
+          var n = S.PEOPLE_SRC.normalize({ id: 7, no: '7', name: 'x', gradeMissing: true });
+          return n.gradeMissing === true && S.PEOPLE_SRC.normalize({ id: 8, name: 'y' }).gradeMissing === false;
+        })());
+        t('restore: no-grade chip appears and marks the card', (function () {
+          var rec = st.records[0];
+          rec.gradeMissing = true;
+          S.renderList();
+          if (window.syncRestoredChip) window.syncRestoredChip();
+          var chip = $('nogradeChip');
+          var marked = document.querySelector('.card.nograde') != null;
+          var shown = chip && !chip.hidden && chip.textContent.length > 0;
+          var tip = chip ? String(chip.getAttribute('data-tip') || '') : '';
+          rec.gradeMissing = false;
+          S.renderList();
+          if (window.syncRestoredChip) window.syncRestoredChip();
+          return marked && !!shown && tip.length > 0 && chip.hidden;
         })());
         t('restore: key forgives alef/teh-marbuta spelling', (function () {
           var a = S.PEOPLE_SRC._key('  احمد  على '), b = S.PEOPLE_SRC._key('أحمد علي');

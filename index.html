@@ -118,9 +118,13 @@
   }
   .side-head b{color:var(--ink); font-size:13.5px}
   .side-head .mini{margin-inline-start:auto; font-size:11.5px}
+  .side-head .mini.bad{background:#ffe8e8; border:1px solid #e59a9a; color:#a61b1b;
+    border-radius:8px; padding:1px 7px; font-weight:700; cursor:help}
   .side-head .mini.warn{background:#fff4e6; border:1px solid #f0b775; color:#9a5b00;
     border-radius:8px; padding:1px 7px; font-weight:700; cursor:help}
   .card.restored{border-inline-start:4px solid #f0b775}
+  .card.nograde{border-inline-start:4px solid #d64545}
+  .card.nograde .cno::after{content:' ⚠'; color:#c92a2a}
   .card.restored .cno::after{content:' ↺'; color:#b97a12}
   #list{overflow:auto; padding:8px; flex:1 1 auto}
   .card{
@@ -1011,6 +1015,7 @@
         <span id="countLbl">عنوان</span>
         <span class="mini" id="fixedCount"></span>
         <span class="mini warn" id="restoredChip" hidden></span>
+        <span class="mini bad" id="nogradeChip" hidden></span>
       </div>
       <div class="statusbar grades" id="grades" style="margin:0 0 6px; border-radius:9px"></div>
       <div class="sortbar" id="sortbar"></div>
@@ -1113,10 +1118,10 @@
 </div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script src="config.js?v=56"></script>
-<script src="data.js?v=56"></script>
-<script src="auth.js?v=56"></script>
-<script src="app.js?v=56"></script>
+<script src="config.js?v=57"></script>
+<script src="data.js?v=57"></script>
+<script src="auth.js?v=57"></script>
+<script src="app.js?v=57"></script>
 <script>
 /* لو صفحة HTML قديمة محفوظة في الكاش: نعيد التحميل مرة واحدة بعنوان جديد */
 setTimeout(function () {
