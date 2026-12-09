@@ -239,7 +239,7 @@
   /*      كل تعديل (إحداثيات / اعتماد / ملاحظة) بيتسجل هنا، وبيتحفظ في     */
   /*      المتصفح دايمًا + في الملف locations.json لما التطبيق يعمل على    */
   /*      السيرفر المحلي (node serve.js).                                  */
-  window.LOCORG_BUILD = '2026-12-08.1';
+  window.LOCORG_BUILD = '2026-12-08.2';
 
   /* ------------------------------------------------------------------ */
   function nowISO() { return new Date().toISOString(); }
@@ -2748,7 +2748,13 @@
     $('modalFoot').innerHTML = foot;
     $('modal').classList.add('show');
   }
-  function closeModal() { $('modal').classList.remove('show'); }
+  function closeModal() {
+    if (typeof VAR_CLEANUP_LIVE === 'function') {
+      try { VAR_CLEANUP_LIVE(); } catch (e) {}
+      VAR_CLEANUP_LIVE = null;
+    }
+    $('modal').classList.remove('show');
+  }
 
   /* ------------------------------------------------------------------ */
   /* حزمة الفريق: ملف HTML واحد فيه بيانات صف واحد فقط                      */
@@ -3058,7 +3064,14 @@
     t2find: 'بحث بالاسم أو العنوان أو الموبايل',
     t2add: 'يضيف الطلبة المحددين من القائمة إلى الرحلة',
     t2addAll: 'يضيف كل الطلبة المعروضين حاليًا في القائمة إلى الرحلة',
+    t2live: 'يفتح ملاحة داخل التطبيق: الخريطة مباشرة، موقعك بيتحدّث، والطالب التالي باسمه — كل «وصلت» بتسجّل زيارته',
     t2gen: 'يولّد رابط Google Maps لمسار الرحلة بالترتيب الحالي',
+    lvOk: 'يسجّل زيارة للطالب الظاهر دلوقتي (اللي وصلت له) وينتقل للطالب التالي',
+    lvSkip: 'يعدّي الطالب ده من غير تسجيل زيارة',
+    lvEnd: 'يقفل الملاحة والزيارات اللي سجّلتها محفوظة',
+    cnAllOn: 'يعلّم كل الطلبة (هيتسجلوا كلهم)',
+    cnAllOff: 'يشيل العلامة من الكل — بعدها علّم اللي اتزار بس',
+    cnGo: 'يسجّل الزيارة للطلبة المعلّم عليهم ويشيل الرحلة من المخطّطة',
     t2savePane: 'يحفظ الرحلة (اسم، تاريخ، خدام، طلبة) في الشيت',
     t2save: 'يحفظ الرحلة (اسم، تاريخ، خدام، طلبة) في الشيت',
     t2clear: 'يفرّغ قائمة طلبة الرحلة (من غير حفظ)',
@@ -3797,6 +3810,181 @@
     });
     return n;
   }
+
+  /* ============ تقدّم الجولة: مين اتزار فعليًا أثناء الملاحة ============ */
+  var TRIP = {
+    key: 'locorg.trip.v1',
+    all: function () {
+      try { return JSON.parse(localStorage.getItem(TRIP.key) || '{}') || {}; } catch (e) { return {}; }
+    },
+    get: function (name) { var a = TRIP.all(); return (a[name] || []).slice(); },
+    set: function (name, ids) {
+      var a = TRIP.all();
+      a[name] = (ids || []).slice();
+      try { localStorage.setItem(TRIP.key, JSON.stringify(a)); } catch (e) {}
+    },
+    mark: function (name, id) {
+      var ids = TRIP.get(name);
+      if (ids.indexOf(Number(id)) < 0) ids.push(Number(id));
+      TRIP.set(name, ids);
+      return ids;
+    },
+    clear: function (name) {
+      var a = TRIP.all(); delete a[name];
+      try { localStorage.setItem(TRIP.key, JSON.stringify(a)); } catch (e) {}
+    }
+  };
+
+  /* ================== الملاحة الحية (اسم الطالب التالي) ================== */
+  function tourLiveModal(name) {
+    var j = JOURNEYS.get(name);
+    if (!j) { alert('الرحلة مش موجودة — احفظها الأول.'); return; }
+    var order = (j.ids || []).slice();
+    if (!order.length) { alert('الرحلة مافهاش طلبة.'); return; }
+    var done = TRIP.get(name);
+    var skipped = [];
+    var live = null, layerG = null, me = null, watchId = null;
+    var myPos = null;   /* آخر موقع معروف */
+
+    var pending = function () {
+      return order.filter(function (id) {
+        return done.indexOf(Number(id)) < 0 && skipped.indexOf(Number(id)) < 0;
+      });
+    };
+
+    var body =
+      '<div class="livehead">' +
+        '<div class="livename">🧭 ' + esc(name) + ' · ' + esc(fmtDMY(j.date)) + '</div>' +
+        '<div class="livesub">' + (j.servants ? ('🧑‍🏫 ' + esc(j.servants) + ' · ') : '') +
+          '<span id="liveProg"></span></div>' +
+      '</div>' +
+      '<div class="livenext" id="liveNext"></div>' +
+      '<div class="lmap" id="liveMap"></div>' +
+      '<div class="livefoot" id="liveList"></div>' +
+      '<div class="hint" id="liveMsg" style="font-size:11.5px"></div>';
+
+    openModal('🧭 ملاحة الرحلة', body,
+      '<button class="btn primary" id="lvOk">✅ وصلت — سجّل الزيارة</button>' +
+      '<button class="btn" id="lvSkip">⏭️ تخطّي</button>' +
+      '<button class="btn ghost" id="lvEnd">⏹️ إنهاء</button>', { wide: true });
+
+    function dist(a, b) { return haversine(a, b); }
+
+    function ensureLive() {
+      if (live || !window.L) return;
+      live = L.map('liveMap', { zoomControl: false, attributionControl: false }).setView([CHURCH.lat, CHURCH.lng], 14);
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 }).addTo(live);
+      layerG = L.layerGroup().addTo(live);
+      setTimeout(function () { if (live) live.invalidateSize(); }, 150);
+    }
+
+    function startWatch() {
+      if (!navigator.geolocation) return;
+      if (watchId != null) return;
+      watchId = navigator.geolocation.watchPosition(function (p) {
+        myPos = { lat: p.coords.latitude, lng: p.coords.longitude };
+        draw();
+      }, function () {
+        var m = $('liveMsg');
+        if (m) m.textContent = '⚠️ مفيش صلاحية موقع — بنستخدم موقع الكنيسة كبداية.';
+      }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 });
+    }
+    function stopWatch() {
+      if (watchId != null && navigator.geolocation) {
+        try { navigator.geolocation.clearWatch(watchId); } catch (e) {}
+      }
+      watchId = null;
+    }
+
+    function draw() {
+      ensureLive();
+      if (!live || !layerG) return;
+      var p = pending();
+      var from = myPos || CHURCH;
+      var pts = [from].concat(p.map(function (id) { return recordById(id); }).filter(Boolean));
+      layerG.clearLayers();
+      if (pts.length > 1) {
+        L.polyline(pts.map(function (x) { return [x.lat, x.lng]; }),
+          { color: '#1f3864', weight: 4, opacity: .85, dashArray: '7 6' }).addTo(layerG);
+      }
+      pts.forEach(function (x, i) {
+        if (i === 0) {
+          L.marker([x.lat, x.lng], { icon: L.divIcon({
+            html: '<div class="pinMe">🚶</div>', className: 'pinWrap', iconSize: [28, 28], iconAnchor: [14, 14] })
+          }).addTo(layerG).bindTooltip(myPos ? 'موقعك الحالي' : 'الكنيسة (بداية)');
+        } else {
+          L.marker([x.lat, x.lng], { icon: L.divIcon({
+            html: '<div class="pinN">' + digit(done.length + i) + '</div>', className: 'pinWrap',
+            iconSize: [26, 26], iconAnchor: [13, 13] })
+          }).addTo(layerG).bindTooltip(x.name || '');
+        }
+      });
+      done.forEach(function (id) {
+        var r = recordById(id);
+        if (!r) return;
+        L.marker([r.lat, r.lng], { icon: L.divIcon({
+          html: '<div class="pinOk">✓</div>', className: 'pinWrap', iconSize: [22, 22], iconAnchor: [11, 11] })
+        }).addTo(layerG).bindTooltip((r.name || '') + ' — اتزار');
+      });
+      try {
+        var b = L.latLngBounds(pts.map(function (x) { return [x.lat, x.lng]; }));
+        live.fitBounds(b, { padding: [24, 24] });
+      } catch (e) {}
+
+      /* الحالة والنص */
+      var nx = p.length ? recordById(p[0]) : null;
+      $('liveProg').textContent = 'اتزار ' + digit(done.length) + ' من ' + digit(order.length);
+      if (nx) {
+        var d = dist(from, nx);
+        $('liveNext').innerHTML =
+          '<div class="lnLabel">الطالب التالي</div>' +
+          '<div class="lnName">' + esc(nx.name) + '</div>' +
+          '<div class="lnMeta">' + esc(nx.zone || '') + ' · ' + esc(nx.address || '') +
+            (nx.phone ? ' · <bdi dir="ltr">' + esc(nx.phone) + '</bdi>' : '') + '</div>' +
+          '<div class="lnDist">📏 ' + fmtDist(Math.round(d)) + ' من موقعك' +
+            (myPos ? ' <span class="lnLive">مباشر</span>' : ' <span class="lnNo">(موقع الكنيسة)</span>') + '</div>';
+      } else {
+        $('liveNext').innerHTML = '<div class="lnName" style="color:#0b6b2f">✅ كل الطلبة اتزاروا</div>';
+      }
+      var list = order.map(function (id) {
+        var r = recordById(id);
+        if (!r) return '';
+        var st = done.indexOf(Number(id)) >= 0 ? 'ok' : (skipped.indexOf(Number(id)) >= 0 ? 'skip' : '');
+        return '<span class="lchip ' + st + '">' +
+          (st === 'ok' ? '✓ ' : (st === 'skip' ? '⏭️ ' : '• ')) + esc(r.name) + '</span>';
+      }).join('');
+      $('liveList').innerHTML = list;
+      $('lvOk').disabled = !nx;
+    }
+
+    $('lvOk').onclick = function () {
+      var p = pending();
+      if (!p.length) return;
+      var id = p[0];
+      var r = recordById(id);
+      TRIP.mark(name, id);
+      done = TRIP.get(name);
+      draw();
+      showBanner('✅ اتسجلت زيارة ' + (r ? r.name : '') + ' — التالي: ' +
+        ((pending()[0] && recordById(pending()[0]).name) || 'خلصت القائمة'));
+    };
+    $('lvSkip').onclick = function () {
+      var p = pending();
+      if (!p.length) return;
+      skipped.push(Number(p[0]));
+      draw();
+    };
+    $('lvEnd').onclick = function () {
+      stopWatch();
+      if (live) { try { live.remove(); } catch (e) {} live = null; }
+      closeModal();
+      journeysWindow(name);
+    };
+    setTimeout(function () { startWatch(); draw(); }, 200);
+    VAR_CLEANUP_LIVE = stopWatch;
+  }
+
+  var VAR_CLEANUP_LIVE = null;
 
   /* ================== إدارة المستخدمين (مسؤول) ================== */
   function gradeOptions(sel) {
@@ -4634,12 +4822,21 @@
     var pts = [CHURCH].concat(ids.map(recordById).filter(Boolean));
     var total = 0;
     for (var i = 1; i < pts.length; i++) total += haversine(pts[i - 1], pts[i]);
+    var progIds = TRIP.get(name);
+    var hasProg = progIds.length > 0;
+    function tickByDefault(id) {
+      if (!hasProg) return true;                       /* إتمام عادي: الكل معلّم */
+      return progIds.indexOf(Number(id)) >= 0;         /* الملاحة: اللي اتزار بس */
+    }
     var rows = ids.map(function (id, i) {
       var r = recordById(id);
       if (!r) return '';
+      var wasDone = progIds.indexOf(Number(id)) >= 0;
       return '<tr data-id="' + id + '">' +
-        '<td class="cn">' + digit(i + 1) + '</td>' +
-        '<td class="cnm">' + esc(r.name) + '<span class="z">' + esc(r.zone) + '</span></td>' +
+        '<td class="cn"><input type="checkbox" class="cnchk" data-id="' + id + '"' +
+          (tickByDefault(id) ? ' checked' : '') + ' /></td>' +
+        '<td class="cnm">' + esc(r.name) + '<span class="z">' + esc(r.zone) +
+          (wasDone ? ' · <b style="color:#0b6b2f">اتزار في الملاحة</b>' : '') + '</span></td>' +
         '<td><input class="cnnote" data-id="' + id + '" placeholder="ملاحظة الزيارة (اختياري)" /></td>' +
         '</tr>';
     }).join('');
@@ -4649,10 +4846,19 @@
           (j.servants ? esc(j.servants) : '<span style="color:#b3231b">لم يُحدَّد الخدام</span>') + '</span>' +
         '<span class="vsub">👥 ' + digit(ids.length) + ' طالب · 📏 ' + fmtDist(Math.round(total)) +
           ' — هيتسجّل زيارة لكل واحد فيهم بنفس تاريخ الرحلة ونفس الخدام.</span></div>' +
+      (progIds.length
+        ? '<div class="hint" style="font-size:11.5px;color:#0b6b2f;font-weight:600;margin-bottom:6px">' +
+          '✓ ' + digit(progIds.length) + ' طالب اتزاروا في الملاحة وتم تعليمهم تحت — ' +
+          'شيل العلامة من أي واحد مش عايز تسجّله، أو «تحديد الكل» لو الجميع.</div>'
+        : '') +
       '<div class="cnbar"><input type="text" id="cnAll" placeholder="ملاحظة للكل (اختياري) — تُطبَّق على الطلبة اللي تحت" />' +
         '<button class="btn ghost sm" id="cnApply">طبّق على الكل</button></div>' +
       '<div class="cntblwrap"><table class="famtbl cntbl"><thead><tr>' +
-        '<th>#</th><th>الطالب</th><th>ملاحظة الزيارة</th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
+        '<th>✓</th><th>الطالب</th><th>ملاحظة الزيارة</th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
+      '<div class="cnbar" style="margin-top:6px">' +
+        '<button class="btn ghost sm" id="cnAllOn">✅ تحديد الكل</button>' +
+        '<button class="btn ghost sm" id="cnAllOff">⬜ إلغاء الكل</button>' +
+        '<span class="hint" id="cnCnt" style="font-size:11.5px"></span></div>' +
       '<div class="hint" style="font-size:11.5px;color:#5f6b80;line-height:1.7">' +
         'الملاحظة بتتسجّل في سجل زيارات الطالب بعد «رحلة ' + esc(name) + '»، وبعدها ' +
         'الرحلة تتشال من قائمة الرحلات المخطّطة.</div>';
@@ -4664,6 +4870,35 @@
       var v = String($('cnAll').value || '').trim();
       Array.prototype.forEach.call(document.querySelectorAll('.cnnote'), function (inp) { inp.value = v; });
     };
+    function ticked() {
+      var out = [];
+      Array.prototype.forEach.call(document.querySelectorAll('.cnchk'), function (c) {
+        if (c.checked) out.push(Number(c.getAttribute('data-id')));
+      });
+      return out;
+    }
+    function refreshCnt() {
+      var n = ticked().length;
+      var el = $('cnCnt');
+      if (el) el.textContent = 'هيتسجل ' + digit(n) + ' زيارة من ' + digit(ids.length);
+      var g = $('cjGo');
+      if (g) {
+        g.disabled = !n;
+        g.textContent = '✓ تأكيد الإتمام (' + digit(n) + ' زيارة)';
+      }
+    }
+    Array.prototype.forEach.call(document.querySelectorAll('.cnchk'), function (c) {
+      c.onchange = refreshCnt;
+    });
+    $('cnAllOn').onclick = function () {
+      Array.prototype.forEach.call(document.querySelectorAll('.cnchk'), function (c) { c.checked = true; });
+      refreshCnt();
+    };
+    $('cnAllOff').onclick = function () {
+      Array.prototype.forEach.call(document.querySelectorAll('.cnchk'), function (c) { c.checked = false; });
+      refreshCnt();
+    };
+    refreshCnt();
     $('cjGo').onclick = function () {
       var notes = {};
       Array.prototype.forEach.call(document.querySelectorAll('.cnnote'), function (inp) {
@@ -4671,9 +4906,11 @@
         if (t) notes[inp.getAttribute('data-id')] = t;
       });
       var btn = $('cjGo');
+      var chosen = ticked();
+      if (!chosen.length) { alert('حدد طالبًا واحدًا على الأقل.'); return; }
       btn.disabled = true;
       btn.textContent = '… جارٍ التسجيل';
-      JOURNEYS.complete(name, notes).then(function (res) {
+      JOURNEYS.complete(name, notes, chosen).then(function (res) {
         closeModal();
         if (res && res.ok === false) {
           journeysWindow(name);
@@ -4681,6 +4918,7 @@
             ' — الزيارات المحلية محفوظة، والرحلة لم تُشَل من القائمة.');
           return;
         }
+        TRIP.clear(name);
         journeysWindow(null);
         showBanner('✅ تم تسجيل ' + digit((res && res.visited) || ids.length) +
           ' زيارة بتاريخ ' + fmtDMY(j.date) + ' وإزالة الرحلة من القائمة');
@@ -4988,12 +5226,18 @@
     /* إتمام رحلة = تحويلها لزيارات.
        الرحلة مخطّطة ومابتتحسبش زيارة؛ الزيارة بتتكتب بس هنا وبعد تأكيد
        السيرفر (أو محليًا في وضع بلا شيت). */
-    complete: function (name, notes) {
+    complete: function (name, notes, onlyIds) {
       var j = JOURNEYS.get(name);
       if (!j) return Promise.resolve({ ok: false, error: 'الرحلة غير موجودة' });
       var when = j.date || todayISO();
       var servants = j.servants || '';
       var ids = (j.ids || []).slice();
+      if (onlyIds && onlyIds.length) {
+        var keepSet = {};
+        onlyIds.forEach(function (x) { keepSet[Number(x)] = 1; });
+        ids = ids.filter(function (id) { return keepSet[Number(id)]; });
+        if (!ids.length) return Promise.resolve({ ok: false, error: 'مفيش طلبة محددين' });
+      }
       var byId = notes || {};
       var u = (state.auth && state.auth.email) || '';
       var noteOf = function (id) {
@@ -5037,6 +5281,7 @@
       payload.name = name;
       payload.date = day;
       payload.notes = byId;
+      payload.ids = ids;   /* اللي اتزاروا فعليًا (ملاحة أو تعليم يدوي) */
       return API.post(payload).then(function () {
         return JOURNEYS.reload();
       }).then(function () {
@@ -6187,7 +6432,8 @@
             '(مسموح طول ما الرحلة مخطّطة، قبل «تمت»).</div>' +
           '<div class="t2links" id="t2links"></div>' +
           '<div class="t2foot">' +
-            '<button class="btn primary" id="t2gen">🗺️ توليد رابط الرحلة</button>' +
+            '<button class="btn primary" id="t2live">🧭 الملاحة (الطالب التالي)</button>' +
+            '<button class="btn ghost" id="t2gen">🔗 رابط Google Maps</button>' +
             '<button class="btn" id="t2savePane" data-jsave="1">💾 حفظ الرحلة</button>' +
             '<button class="btn ghost" id="t2clear">🗑️ تفريغ</button>' +
           '</div>' +
@@ -6490,6 +6736,18 @@
           });
         };
       });
+    }
+    if ($('t2live')) {
+      $('t2live').onclick = function () {
+        if (!preset.name) {
+          alert('احفظ الرحلة الأول، بعد كده «الملاحة» بتمشي طالب طالب بأسمائهم.');
+          return;
+        }
+        var nm = preset.name;
+        if (sheetEl) sheetEl.classList.remove('wide');
+        closeModal();
+        tourLiveModal(nm);
+      };
     }
     $('t2gen').onclick = function () {
       if (!journey.length) { alert('الرحلة فارغة — أضف طالبًا واحدًا على الأقل قبل توليد الرابط.'); return; }

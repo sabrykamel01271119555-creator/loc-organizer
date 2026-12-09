@@ -320,6 +320,27 @@
     display:flex; flex-direction:column; min-height:0; min-width:0; overflow:visible}
   .tour2 .pane .t2list{flex:1 1 auto; min-height:110px; max-height:30vh}
   .tour2 .pane .t2foot{margin-top:auto}
+  /* ===== نافذة الملاحة الحية ===== */
+  .livehead{display:flex; flex-direction:column; gap:2px; margin-bottom:8px}
+  .livename{font-weight:700; font-size:13.5px}
+  .livesub{font-size:11.5px; color:#5f6b80}
+  .livenext{border:1px solid #cfdcf5; background:#f4f8ff; border-radius:12px; padding:10px 12px; margin-bottom:8px}
+  .lnLabel{font-size:10.5px; color:#5f6b80}
+  .lnName{font-weight:800; font-size:16px; color:#12294f; margin:1px 0 2px}
+  .lnMeta{font-size:11.5px; color:#43506a; line-height:1.6}
+  .lnDist{font-size:11.5px; color:#0b6b2f; font-weight:600; margin-top:3px}
+  .lnLive{background:#e8f7ee; border:1px solid #cbe8d3; border-radius:999px; padding:0 7px; font-size:10.5px}
+  .lnNo{color:#a05200; font-weight:400}
+  .lmap{height:300px; border:1px solid var(--line); border-radius:12px; overflow:hidden; background:#dfe6ef}
+  .livefoot{display:flex; gap:5px; flex-wrap:wrap; margin-top:8px}
+  .lchip{font-size:11px; border:1px solid var(--line); border-radius:999px; padding:2px 8px; background:#fff}
+  .lchip.ok{background:#eaf7ee; border-color:#cbe8d3; color:#0b6b2f}
+  .lchip.skip{background:#fff7e6; border-color:#f3e2bd; color:#8a6100; text-decoration:line-through}
+  .pinMe,.pinOk,.pinN,.pinC{width:26px; height:26px; border-radius:50%; display:grid; place-items:center;
+    font-size:12px; font-weight:700; color:#fff; box-shadow:0 2px 6px rgba(0,0,0,.28)}
+  .pinMe{background:#1565c0}
+  .pinOk{background:#0f7b52; width:22px; height:22px; font-size:11px}
+  @media (max-height:760px){ .lmap{height:220px} }
   .t2zrow{display:flex; gap:6px; align-items:center}
   .t2zrow select{flex:1 1 auto; min-width:0}
   .t2zrow .btn.sm{flex:0 0 auto; padding:5px 9px}
@@ -1019,10 +1040,10 @@
 </div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script src="config.js?v=47"></script>
-<script src="data.js?v=47"></script>
-<script src="auth.js?v=47"></script>
-<script src="app.js?v=47"></script>
+<script src="config.js?v=48"></script>
+<script src="data.js?v=48"></script>
+<script src="auth.js?v=48"></script>
+<script src="app.js?v=48"></script>
 <script>
 /* لو صفحة HTML قديمة محفوظة في الكاش: نعيد التحميل مرة واحدة بعنوان جديد */
 setTimeout(function () {
