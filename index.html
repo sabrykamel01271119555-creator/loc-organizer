@@ -118,6 +118,19 @@
   }
   .side-head b{color:var(--ink); font-size:13.5px}
   .side-head .mini{margin-inline-start:auto; font-size:11.5px}
+  .fgrid{display:grid; grid-template-columns:1fr; gap:8px; margin:4px auto 6px; max-width:520px}
+  .fgrid .fld{display:flex; flex-direction:column; gap:3px; font-size:12px; color:#33415c}
+  .fgrid .fld.wide{grid-column:1 / -1}
+  .fgrid .fld span{font-weight:600}
+  .fgrid input, .fgrid select{padding:7px 9px; border:1px solid var(--line); border-radius:8px;
+    font-family:inherit; font-size:13px; background:#fff; color:#12294f; width:100%}
+  .fgrid input:focus, .fgrid select:focus{outline:2px solid #b9cdf0; border-color:#7c9ddb}
+  .asmsg{font-size:12px; min-height:16px; padding:2px 2px 0}
+  .asmsg.ok{color:#12805c}
+  .asmsg.bad{color:#c92a2a; font-weight:700}
+  .fgrid .fld.wide{grid-column:1 / -1}
+  #modalBody .uhint{max-width:520px; margin-inline:auto; margin-bottom:8px}
+  #modalBody .asmsg{max-width:520px; margin-inline:auto}
   .side-head .mini.bad{background:#ffe8e8; border:1px solid #e59a9a; color:#a61b1b;
     border-radius:8px; padding:1px 7px; font-weight:700; cursor:help}
   .side-head .mini.warn{background:#fff4e6; border:1px solid #f0b775; color:#9a5b00;
@@ -972,6 +985,7 @@
           <button class="btn net" id="btnNet" title="التبديل بين أونلاين وأوفلاين">🌐 أونلاين</button>
           <span class="netpend" id="netPend" hidden>٠</span>
         </span>
+        <button class="btn" id="btnAddStudent" data-tip="إضافة طالب جديد: الاسم والتليفون والصف والمنطقة والعنوان — بيتكتب في الشيت فورًا">➕ طالب</button>
         <button class="btn" id="btnJourneys" title="الرحلات: جديدة، تعديل، إتمام، حذف، ومساراتها">🚶 الرحلات <span class="n" id="cntJourneys">٠</span></button>
         <button class="btn" id="btnReview">✅ مراجعة سريعة</button>
         <button class="btn" id="btnDash">📊 إحصائيات</button>
@@ -1118,10 +1132,10 @@
 </div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script src="config.js?v=57"></script>
-<script src="data.js?v=57"></script>
-<script src="auth.js?v=57"></script>
-<script src="app.js?v=57"></script>
+<script src="config.js?v=58"></script>
+<script src="data.js?v=58"></script>
+<script src="auth.js?v=58"></script>
+<script src="app.js?v=58"></script>
 <script>
 /* لو صفحة HTML قديمة محفوظة في الكاش: نعيد التحميل مرة واحدة بعنوان جديد */
 setTimeout(function () {

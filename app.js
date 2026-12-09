@@ -239,7 +239,7 @@
   /*      كل تعديل (إحداثيات / اعتماد / ملاحظة) بيتسجل هنا، وبيتحفظ في     */
   /*      المتصفح دايمًا + في الملف locations.json لما التطبيق يعمل على    */
   /*      السيرفر المحلي (node serve.js).                                  */
-  window.LOCORG_BUILD = '2026-12-08.5';
+  window.LOCORG_BUILD = '2026-12-08.6';
 
   /* ------------------------------------------------------------------ */
   function nowISO() { return new Date().toISOString(); }
@@ -4121,6 +4121,140 @@
     }).join('');
   }
 
+  /* نافذة إضافة طالب جديد — بتكتب في تاب people على الشيت */
+  function addStudentModal() {
+    var acc = (window.LOCORG_AUTH && window.LOCORG_AUTH.account && window.LOCORG_AUTH.account()) || {};
+    var myGrade = Number(acc.grade || 0);
+    var canChooseGrade = isAdmin();
+    var zones = ZONES.map(function (z) {
+      return '<option value="' + esc(z.key) + '">' + esc(z.key) + '</option>';
+    }).join('');
+    var body =
+      '<div class="uhint">الاسم إلزامي. الصف بيفتح حسب حسابك، والمسؤول بيقدر يختار أي صف. ' +
+        'الحفظ بيضيف الطالب في الشيت فورًا، ولو أوفلاين مش هيقبل.</div>' +
+      '<div class="fgrid">' +
+        '<label class="fld wide"><span>الاسم بالكامل *</span>' +
+          '<input id="asName" type="text" placeholder="مثال: مينا سمير فايز" autocomplete="off"></label>' +
+        '<label class="fld"><span>التليفون</span>' +
+          '<input id="asPhone" type="tel" inputmode="numeric" placeholder="01xxxxxxxxx" autocomplete="off"></label>' +
+        '<label class="fld"><span>الصف الدراسي</span>' +
+          (canChooseGrade
+            ? '<select id="asGrade">' + gradeOptions(myGrade) + '</select>'
+            : '<input id="asGrade" type="text" value="' + esc(gradeLabel(myGrade)) + '" disabled>') +
+        '<label class="fld"><span>المنطقة</span>' +
+          '<select id="asZone"><option value="">— بدون —</option>' + zones + '</select></label>' +
+        '<label class="fld"><span>العائلة</span>' +
+          '<input id="asFamily" type="text" placeholder="اسم العائلة (اختياري)" autocomplete="off"></label>' +
+        '<label class="fld wide"><span>العنوان</span>' +
+          '<input id="asAddress" type="text" placeholder="الشارع / رقم العمارة / الدور" autocomplete="off"></label>' +
+        '<label class="fld"><span>ولي الأمر</span>' +
+          '<input id="asFather" type="text" placeholder="اسم الأب (اختياري)" autocomplete="off"></label>' +
+        '<label class="fld"><span>تليفون ولي الأمر</span>' +
+          '<input id="asFatherPhone" type="tel" inputmode="numeric" placeholder="اختياري" autocomplete="off"></label>' +
+        '<label class="fld wide"><span>ملاحظات</span>' +
+          '<input id="asNotes" type="text" placeholder="اختياري" autocomplete="off"></label>' +
+      '</div>' +
+      '<div class="asmsg" id="asMsg"></div>';
+    var foot =
+      '<button class="btn ghost" id="asCancel">إلغاء</button>' +
+      '<button class="btn" id="asSaveNew">حفظ وإضافة تاني</button>' +
+      '<button class="btn primary" id="asSave">حفظ الطالب</button>';
+    openModal('➕ طالب جديد', body, foot, { wide: true });
+
+    function setMsg(txt, bad) {
+      var m = $('asMsg');
+      if (!m) return;
+      m.className = 'asmsg' + (bad ? ' bad' : ' ok');
+      m.textContent = txt || '';
+    }
+    function readForm() {
+      var v = {
+        name: String(($('asName') || {}).value || '').trim().replace(/\s+/g, ' '),
+        phone: String(($('asPhone') || {}).value || '').trim(),
+        zone: String(($('asZone') || {}).value || ''),
+        family: String(($('asFamily') || {}).value || '').trim(),
+        address: String(($('asAddress') || {}).value || '').trim(),
+        father: String(($('asFather') || {}).value || '').trim(),
+        fatherPhone: String(($('asFatherPhone') || {}).value || '').trim(),
+        notes: String(($('asNotes') || {}).value || '').trim(),
+        grade: canChooseGrade ? String(($('asGrade') || {}).value || myGrade) : String(myGrade)
+      };
+      return v;
+    }
+    function validate(v) {
+      if (!v.name) return 'اكتب الاسم الأول';
+      if (v.name.length < 3) return 'الاسم قصير أوي — اكتب الاسم بالكامل';
+      if (v.phone && !/^0\d{8,12}$/.test(v.phone.replace(/[\s-]/g, ''))) {
+        return 'رقم التليفون لازم يبدأ بـ 0 ويكون من ٩ لـ ١٣ رقم';
+      }
+      if (v.phone) v.phone = v.phone.replace(/[\s-]/g, '');
+      return '';
+    }
+    function applyLocal(person) {
+      var p = PEOPLE_SRC.normalize(person);
+      p.restored = false; p.fromSheet = !!API.enabled();
+      window.PEOPLE = (window.PEOPLE || []).concat([p]);
+      try { CACHE.save({ people: window.PEOPLE }); } catch (e) {}
+      buildRecords();
+      applyFilter();
+      var el = $('count'); if (el) el.textContent = digit(state.shown.length);
+    }
+    function submit(keepOpen) {
+      var v = readForm();
+      var bad = validate(v);
+      if (bad) { setMsg(bad, true); if ($('asName')) $('asName').focus(); return; }
+      var btn = $('asSave');
+      if (btn) { btn.disabled = true; btn.textContent = 'بيحفظ…'; }
+
+      function done(person, note) {
+        applyLocal(person);
+        setMsg((note || 'اتضاف الطالب') + ' — ' + v.name, false);
+        showBanner('✅ ' + (note || 'اتضاف طالب جديد') + ': <b>' + esc(v.name) + '</b>');
+        ['asName', 'asPhone', 'asAddress', 'asFamily', 'asFather', 'asFatherPhone', 'asNotes']
+          .forEach(function (id) { var el = $(id); if (el) el.value = ''; });
+        var b2 = $('asSave');
+        if (b2) { b2.disabled = false; b2.textContent = 'حفظ الطالب'; }
+        if (!keepOpen) closeModal();
+        else if ($('asName')) $('asName').focus();
+      }
+      function fail(msg) {
+        var b2 = $('asSave');
+        if (b2) { b2.disabled = false; b2.textContent = 'حفظ الطالب'; }
+        setMsg(msg || 'ماحصلش الحفظ', true);
+      }
+
+      if (!API.enabled()) {                       /* نسخة محلية بدون شيت */
+        done({ id: Date.now() % 100000, no: '', name: v.name, phone: v.phone, address: v.address,
+               zone: v.zone, grade: Number(v.grade) || 0, family: v.family, father: v.father,
+               fatherPhone: v.fatherPhone, notes: v.notes }, 'اتحفظ محليًا بس (مفيش شيت)');
+        return;
+      }
+      if (NET.offline()) {
+        fail('أوفلاين — إضافة طالب بتحتاج نت عشان تتكتب في الشيت');
+        return;
+      }
+      var q = { action: 'addPerson' };
+      var ap = API.authParams();
+      Object.keys(ap).forEach(function (k) { q[k] = ap[k]; });
+      ['name', 'phone', 'zone', 'family', 'address', 'father', 'fatherPhone', 'notes', 'grade']
+        .forEach(function (k) { q[k] = v[k]; });
+      API.get(q, 25000).then(function (res) {
+        if (res && res.ok && res.person) { done(res.person, 'اتضاف في الشيت'); return; }
+        fail(String((res && res.error) || 'الشيت مارفضش الإضافة'));
+      }).catch(function (e) {
+        fail('تعذّر الوصول للشيت: ' + String((e && e.message) || e));
+      });
+    }
+
+    $('asCancel').onclick = closeModal;
+    $('asSave').onclick = function () { submit(false); };
+    $('asSaveNew').onclick = function () { submit(true); };
+    var first = $('asName');
+    if (first) { first.focus(); first.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') { e.preventDefault(); submit(false); }
+    }); }
+  }
+
   function usersAdminModal() {
     if (!isAdmin()) { alert('النافذة دي للمسؤول بس.'); return; }
     var body =
@@ -7227,6 +7361,7 @@
       applyFilter();
       if (state.engine) state.engine.fitAll(state.shown);
     };
+    if ($('btnAddStudent')) $('btnAddStudent').onclick = addStudentModal;
     $('btnDash').onclick = dashModal;
     $('btnFamily').onclick = familyModal;
     $('btnRegions').onclick = regionsModal;
@@ -7735,6 +7870,7 @@
       startPlacing: startPlacing, csvOf: csvOf, buildRecords: buildRecords,
       startEngine: startEngine, L_ENG: L_ENG, G_ENG: G_ENG,
       STORE: STORE, REVIEW: REVIEW, TOUR: TOUR, parseLatLng: parseLatLng,
+      addStudentModal: addStudentModal,
       haversine: haversine, navLink: navLink, coordsModal: coordsModal,
       buildStatusChips: buildStatusChips, runAction: runAction,
       computePositions: computePositions, streetLabel: streetLabel, zoneOf: zoneOf,
@@ -7843,6 +7979,22 @@
           return merged.length === all.length &&
                  S.PEOPLE_SRC.missing.length === all.length - 3 &&
                  merged[merged.length - 1].restored === true;
+        })());
+        t('add student: window opens with the 9 fields', (function () {
+          S.addStudentModal();
+          var n = document.querySelectorAll('#modalBody .fld').length;
+          var hasName = !!$('asName');
+          var open = $('modal').classList.contains('show');
+          closeModal();
+          return n === 9 && hasName && open;
+        })());
+        t('add student: empty name is refused', (function () {
+          S.addStudentModal();
+          $('asName').value = '';
+          $('asSave').click();
+          var bad = $('asMsg').classList.contains('bad') && $('asMsg').textContent.length > 0;
+          closeModal();
+          return bad;
         })());
         t('restore: normalize keeps gradeMissing flag', (function () {
           var n = S.PEOPLE_SRC.normalize({ id: 7, no: '7', name: 'x', gradeMissing: true });
