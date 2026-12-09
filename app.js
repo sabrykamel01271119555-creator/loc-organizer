@@ -714,8 +714,36 @@
   /* ------------------------------------------------------------------ */
   /* 2.b) بيانات الطلبة من Google Sheets (بدل data.js)                   */
   /* ------------------------------------------------------------------ */
+  /* نسخة أصلية من data.js — بنستخدمها نرجّع أي طالب ناقص من تاب people في الشيت */
+  var DATA_PEOPLE = (window.PEOPLE || []).slice();
+
   var PEOPLE_SRC = {
     fromSheet: false,
+    missing: [],                 /* موجودين في data.js ومش في الشيت */
+    _key: function (v) {
+      return String(v || '')
+        .replace(/[أإآ]/g, 'ا')
+        .replace(/ى/g, 'ي')
+        .replace(/ة/g, 'ه')
+        .replace(/[ـ\s]+/g, ' ')
+        .trim()
+        .toLowerCase();
+    },
+    /* بيدمج الشيت مع data.js: الشيت سائد، وأي طالب ناقص بيتضاف وبيتعلم restored */
+    mergeMissing: function (sheetList) {
+      var self = this, have = {}, extra = [];
+      (sheetList || []).forEach(function (p) { have[self._key(p.name)] = 1; });
+      DATA_PEOPLE.forEach(function (p) {
+        var k = self._key(p.name);
+        if (!k || have[k]) return;
+        var q = {};
+        Object.keys(p).forEach(function (f) { q[f] = p[f]; });
+        q.restored = true; q.fromSheet = false;
+        extra.push(q);
+      });
+      this.missing = extra;
+      return (sheetList || []).concat(extra);
+    },
     normalize: function (p) {
       var no = parseInt(String(p.no || '').replace(/[^\d]/g, ''), 10);
       return {
@@ -739,7 +767,7 @@
       function attempt(left) {
         return API.get({ action: 'people', token: acc.token }, 25000).then(function (res) {
           if (res && res.ok && (res.people || []).length) {
-            window.PEOPLE = res.people.map(PEOPLE_SRC.normalize);
+            window.PEOPLE = PEOPLE_SRC.mergeMissing(res.people.map(PEOPLE_SRC.normalize));
             PEOPLE_SRC.fromSheet = true;
             try { CACHE.save({ people: window.PEOPLE }); } catch (e) {}
             return true;
@@ -1130,6 +1158,7 @@
         approxPos: !!saved.approx,
         fixed: (saved.lat != null && saved.lng != null) || xlsTrusted,
         reviewed: !!saved.reviewed,
+        restored: !!p.restored, fromSheet: !!p.fromSheet,
         reviewedAt: saved.reviewedAt || '',
         reviewer: saved.reviewer || '',
         note: saved.note || ''
@@ -1933,6 +1962,7 @@
     var tel = telHref(r.phone);
     var h = '<div class="card' + (state.activeId === r.id ? ' active' : '') +
             (r.reviewed ? ' reviewed' : '') + (state.selected[r.id] ? ' picked' : '') +
+            (r.restored ? ' restored' : '') +
             '" data-id="' + r.id + '">';
     h += '<div class="row1">';
     if (state.selMode) {
@@ -7633,6 +7663,18 @@
     }
 
     if (window.__syncReqBadge) window.__syncReqBadge();   /* تنبيه المسؤول: طلبات صلاحية */
+    window.syncRestoredChip = function () {
+      var el = $('restoredChip');
+      if (!el) return;
+      var names = (PEOPLE_SRC.missing || []).map(function (p) { return p.name; });
+      el.hidden = !names.length;
+      el.textContent = names.length ? digit(names.length) + ' من data.js' : '';
+      el.setAttribute('data-tip', names.length
+        ? ('دول موجودين في data.js ومش في تاب people في الشيت، فالبرنامج رجّعهم: ' +
+           names.join(' · ') + ' — ضيفهم للشيت لو عايزهم هناك كمان')
+        : '');
+    };
+    syncRestoredChip();
     if (window.__watchRequests) window.__watchRequests();
 
     /* لو فيه Google Sheets: الطلبة نفسهم بيجوا من تاب people */
@@ -7652,6 +7694,7 @@
         buildVisitChips();
         applyFilter();
         if (state.engine) { state.engine.render(state.shown); state.engine.fitAll(state.shown); }
+        if (window.syncRestoredChip) window.syncRestoredChip();
         showBanner('📄 بيانات الطلبة اتحمّلت من Google Sheets (' + digit(window.PEOPLE.length) + ' طالب).');
         setTimeout(function () { showBanner(null); }, 3200);
       });
@@ -7779,6 +7822,19 @@
         S.applyFilter();
 
         t('records=89 (87 + ملف صف ٢)', st.records.length === 89, st.records.length);
+        /* أي طالب في data.js ومش في الشيت لازم يرجع (مش يختفي) */
+        t('restore: missing sheet student comes back', (function () {
+          var all = st.records.map(function (r) { return { id: r.id, no: r.no, name: r.name }; });
+          var kept = all.slice(0, 3);                    /* شيت ناقص معظم الطلبة */
+          var merged = S.PEOPLE_SRC.mergeMissing(kept);
+          return merged.length === all.length &&
+                 S.PEOPLE_SRC.missing.length === all.length - 3 &&
+                 merged[merged.length - 1].restored === true;
+        })());
+        t('restore: key forgives alef/teh-marbuta spelling', (function () {
+          var a = S.PEOPLE_SRC._key('  احمد  على '), b = S.PEOPLE_SRC._key('أحمد علي');
+          return a === b;
+        })());
         t('records carry grade + family', st.records.every(function (r) {
           return typeof r.grade === 'number' && !!r.family;
         }));
