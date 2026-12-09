@@ -381,7 +381,7 @@
       try { localStorage.setItem(MODE_KEY, NET.mode === 'offline' ? 'offline' : 'auto'); } catch (e) {}
     },
     push: function (op) {
-      op.at = new Date().toISOString();
+      op.qAt = new Date().toISOString();   /* وقت الحجز (مش تاريخ الزيارة) */
       NET.queue.push(op);
       NET._save();
       NET.ui();
@@ -435,6 +435,104 @@
       }
     },
 
+    /* وصف مقروء لكل عملية في صندوق الصادر */
+    describe: function (op) {
+      var who = function (id) {
+        var r = recordById(Number(id));
+        return r ? r.name : ('طالب #' + id);
+      };
+      if (op.a === 'saveJourney') {
+        var n = (op.ids || []).length;
+        return { t: '💾 حفظ رحلة «' + op.name + '»', d: fmtDMY(op.date) + ' · ' +
+          digit(n) + ' طالب · ' + (op.servants || 'من غير خدام') };
+      }
+      if (op.a === 'deleteJourney') return { t: '🗑️ حذف رحلة «' + op.name + '»', d: 'هتتشال من الرحلات المخطّطة' };
+      if (op.a === 'completeJourney') {
+        return { t: '✓ إتمام رحلة «' + op.name + '»', d: fmtDMY(op.date) +
+          ' · هيتسجل زيارة لكل طالب فيها' };
+      }
+      if (op.a === 'addVisit') return { t: '➕ زيارة: ' + who(op.id), d: fmtDMY(op.at) +
+        (op.by ? ' · ' + op.by : '') };
+      if (op.a === 'deleteVisit') return { t: '✖️ حذف زيارة: ' + who(op.id), d: fmtDMY(op.day) +
+        (op.by ? ' · ' + op.by : '') };
+      return { t: op.a, d: '' };
+    },
+
+    /* شاشة مراجعة قبل الرفع: المستخدم يشوف التفاصيل ويقرر يرفع أو يتجاهل */
+    review: function () {
+      var n = NET.queue.length;
+      if (!n) { NET.toggle(); return; }
+      var rows = NET.queue.map(function (op, i) {
+        var d = NET.describe(op);
+        return '<div class="urow" data-i="' + i + '">' +
+          '<div class="uav">' + digit(i + 1) + '</div>' +
+          '<div class="uwho"><b>' + esc(d.t) + '</b><span class="umail">' + esc(d.d) + '</span></div>' +
+          '<div class="uacts"><button class="btn sm ghost" data-drop="' + i + '" ' +
+            'data-tip="يشيل العملية دي من طابور الرفع (مش هتترفع)">✕</button></div></div>';
+      }).join('');
+
+      var body =
+        '<div class="uhint">التعديلات دي اتعملت وانت أوفلاين. اختار: ترفعها للشيت دلوقتي، ' +
+          'أو تتجاهلها فتفضل على الجهاز بس (الشيت مايتغيّرش)، أو تفضل أوفلاين وتكمّل شغل.</div>' +
+        '<div class="uchips"><span class="uchip warn">⬆️ ' + digit(n) + ' تعديل مستني الرفع</span>' +
+          '<span class="uchip">' + esc(NET.summary()) + '</span></div>' +
+        '<div class="ulist">' + rows + '</div>';
+
+      openModal('⬆️ مراجعة التعديلات قبل الرفع', body,
+        '<button class="btn primary" id="nrGo">✅ ارفع ' + digit(n) + ' تعديل للشيت</button>' +
+        '<button class="btn danger" id="nrDrop">🗑️ تجاهل (مش هتترفع)</button>' +
+        '<button class="btn ghost" id="nrStay">📴 أفضل أوفلاين</button>', { wide: true });
+
+      Array.prototype.forEach.call(document.querySelectorAll('#modalBody [data-drop]'), function (b) {
+        b.onclick = function () {
+          var i2 = Number(b.getAttribute('data-drop'));
+          NET.queue.splice(i2, 1);
+          NET._save();
+          NET.ui();
+          if (!NET.queue.length) { closeModal(); return; }
+          closeModal();
+          NET.review();
+        };
+      });
+
+      $('nrStay').onclick = closeModal;
+      $('nrDrop').onclick = function () {
+        if (!confirm('تجاهل ' + n + ' تعديل؟\n\nمش هتترفع للشيت، وهتتشال من الجهاز ' +
+          'لما نرجّع البيانات من الشيت.')) return;
+        if (!confirm('تأكيد نهائي: التعديلات دي مش هتتحفظ في الشيت.')) return;
+        NET.queue = [];
+        NET._save();
+        NET.ui();
+        closeModal();
+        NET.mode = 'auto'; NET._saveMode(); NET.ui();
+        showBanner('🗑️ اترفض رفع ' + n + ' تعديل — رجعت أونلاين والبيانات من الشيت');
+        Promise.resolve(STORE.loadSheets()).then(function () { return JOURNEYS.reload(); })
+          .then(function () {
+            OFFLINE.clear();
+            buildRecords(); buildStatusChips(); buildVisitChips(); applyFilter();
+            if (typeof syncJourneysUI === 'function') syncJourneysUI();
+          }).catch(function () {});
+      };
+      $('nrGo').onclick = function () {
+        closeModal();
+        NET.mode = 'auto'; NET._saveMode(); NET.ui();
+        showBanner('⬆️ برفع ' + n + ' تعديل للشيت…');
+        NET.flush().then(function () {
+          return STORE.loadSheets().then(function () { return JOURNEYS.reload(); });
+        }).then(function () {
+          OFFLINE.clear();
+          buildRecords(); buildStatusChips(); buildVisitChips(); applyFilter();
+          if (typeof syncJourneysUI === 'function') syncJourneysUI();
+          var left = NET.count();
+          showBanner(left
+            ? ('⚠️ فاضل ' + left + ' تعديل مااترفعش — شوف الشارة جنب الزر')
+            : '✅ اترفع وكل حاجة متزامنة مع الشيت');
+        }).catch(function (e) {
+          showBanner('⚠️ ' + ((e && e.message) || 'فشل الرفع'));
+        });
+      };
+    },
+
     /* رفع كل العمليات المعلّقة بالترتيب */
     flush: function () {
       if (NET.busy) return Promise.resolve({ ok: false, busy: true });
@@ -449,7 +547,7 @@
           if (failed) return;
           var payload = API.authParams();
           payload.action = op.a;
-          Object.keys(op).forEach(function (k) { if (k !== 'a' && k !== 'at') payload[k] = op[k]; });
+          Object.keys(op).forEach(function (k) { if (k !== 'a' && k !== 'qAt') payload[k] = op[k]; });
           return API.get(payload, 30000).then(function (r) {
             if (r && r.ok === false && !/موجود|مكرر|already/i.test(String(r.error))) {
               failed = (r.error || 'فشل') + ' — ' + op.a;
@@ -6899,7 +6997,8 @@
     initTooltips();
         if ($('btnNet')) {
       $('btnNet').onclick = function () {
-        if (!NET.offline() && NET.count()) { NET.flush(); return; }
+        if (NET.offline() && NET.count()) { NET.review(); return; }
+        if (!NET.offline() && NET.count()) { NET.review(); return; }
         NET.toggle();
       };
     }
