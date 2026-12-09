@@ -1392,7 +1392,8 @@
         var r = g.items[0];
         var icon = L.divIcon({
           className: 'pinwrap', iconSize: [28, 30], iconAnchor: [14, 28], popupAnchor: [0, -26],
-          html: '<div class="pin' + (r.tight ? ' tight' : '') + '" style="background:' + r.color +
+          html: '<div class="pin' + (r.tight ? ' tight' : '') +
+                ((r.fixed || r.reviewed) ? ' ok' : ' raw') + '" style="background:' + r.color +
                 '"><span>' + r.no + '</span></div>'
         });
         var m = L.marker([r.lat, r.lng], { icon: icon, draggable: true, title: r.name, riseOnHover: true });
@@ -1773,7 +1774,23 @@
     }).catch(function () {});
   }
 
+  /* مفتاح صغير على الخريطة: معتمد مقابل لم يُراجَع */
+  function ensureMapLegend() {
+    if (document.getElementById('mapLegend')) return;
+    var host = document.getElementById('mapwrap');
+    if (!host) return;
+    var d = document.createElement('div');
+    d.id = 'mapLegend';
+    d.className = 'maplegend';
+    d.setAttribute('data-tip', 'الدائرة الكاملة بحلقة خضراء = موقع معتمد أو مراجَع، ' +
+      'والدائرة المتقطّعة = موقع لسه محتاج مراجعة');
+    d.innerHTML = '<span><i class="ok"></i><b>معتمد</b></span>' +
+      '<span><i class="raw"></i>لم يُراجَع</span>';
+    host.appendChild(d);
+  }
+
   function startEngine() {
+    ensureMapLegend();
     var wantsGoogle = state.provider === 'google';
     if (wantsGoogle && !state.googleKey) {
       showBanner('لا يوجد مفتاح <b>Google Maps</b> — الخريطة تعمل على OpenStreetMap. ضع المفتاح من ⚙️ الإعدادات واختار خرائط جوجل.');

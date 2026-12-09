@@ -809,6 +809,21 @@
     font-family:"Segoe UI",Tahoma,sans-serif; letter-spacing:-.2px;
   }
   .pin.tight{width:20px;height:20px}
+  /* موقع معتمد (يدوي/مراجَع) = دائرة كاملة بحلقة بيضا وعلامة ✓
+     موقع لسه ماتراجعش = خط متقطّع + لون أفتح + من غير علامة */
+  .pin.ok{border-color:#fff; box-shadow:0 0 0 2px #ffffff, 0 0 0 4px rgba(43,138,62,.55), 0 3px 8px rgba(0,0,0,.35)}
+  .pin.ok::after{content:''; position:absolute; width:7px; height:7px; border-radius:50%;
+    background:#2b8a3e; border:1.5px solid #fff; right:-3px; top:-3px}
+  .pin.raw{border-style:dashed; border-color:#ffffffdd; opacity:.92;
+    box-shadow:0 2px 5px rgba(0,0,0,.28)}
+  .maplegend{position:absolute; bottom:10px; right:10px; z-index:500; background:#fffffff2;
+    border:1px solid var(--line); border-radius:9px; padding:5px 8px; font-size:10.5px;
+    color:#3b4a63; display:flex; gap:10px; align-items:center; box-shadow:0 4px 14px rgba(13,26,47,.12)}
+  .maplegend i{display:inline-block; width:12px; height:12px; border-radius:50%;
+    background:#1f3864; vertical-align:-2px; margin-inline-end:4px}
+  .maplegend i.ok{box-shadow:0 0 0 1.5px #fff, 0 0 0 3px rgba(43,138,62,.55)}
+  .maplegend i.raw{background:#8fa5c4; border:1.5px dashed #fff}
+  .maplegend b{font-weight:700}
   .pin.tight span{font-size:9px}
   .leaflet-popup-content{margin:10px 12px; font-family:inherit; direction:rtl}
   .pop{min-width:210px}
@@ -1070,10 +1085,10 @@
 </div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script src="config.js?v=52"></script>
-<script src="data.js?v=52"></script>
-<script src="auth.js?v=52"></script>
-<script src="app.js?v=52"></script>
+<script src="config.js?v=53"></script>
+<script src="data.js?v=53"></script>
+<script src="auth.js?v=53"></script>
+<script src="app.js?v=53"></script>
 <script>
 /* لو صفحة HTML قديمة محفوظة في الكاش: نعيد التحميل مرة واحدة بعنوان جديد */
 setTimeout(function () {
