@@ -1383,7 +1383,7 @@
           var size = g.items.length > 9 ? 38 : 33;
           /* حالة التجميعة: كلها معتمدة / كلها تقديرية / مختلطة */
           var conf = 0, rawc = 0;
-          g.items.forEach(function (it) { if (it.fixed || it.reviewed) conf++; else rawc++; });
+          g.items.forEach(function (it) { if (it.reviewed) conf++; else rawc++; });
           var cst = (rawc === 0) ? ' ok' : (conf === 0 ? ' raw' : ' mix');
           var cicon = L.divIcon({
             className: 'pinwrap', iconSize: [size, size], iconAnchor: [size / 2, size / 2],
@@ -1407,10 +1407,10 @@
               ';border-color:' + (conf ? '#fff' : r.color) +
               ';color:' + (conf ? '#fff' : r.color) + '">' +
               '<span>' + r.no + '</span></div>';
-          })(!!(r.fixed || r.reviewed))
+          })(!!r.reviewed)   /* «معتمد» = مراجعة معتمدة فقط، مش مجرد إحداثيات محفوظة */
         });
         var m = L.marker([r.lat, r.lng], { icon: icon, draggable: true, riseOnHover: true,
-          title: r.name + ((r.fixed || r.reviewed) ? ' — معتمد ✓' : ' — تقديري، لسه ماتراجعش ؟') });
+          title: r.name + (r.reviewed ? ' — مراجعة معتمدة ✓' : ' — لسه ماتراجعش ؟') });
         m.addTo(self.layer);
         m.bindPopup(popupHTML(r), { maxWidth: 290, minWidth: 235, autoPan: true });
         m.on('dragend', function () { var p = m.getLatLng(); applyFix(r.id, p.lat, p.lng); });
