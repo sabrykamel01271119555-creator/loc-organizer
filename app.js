@@ -239,7 +239,7 @@
   /*      كل تعديل (إحداثيات / اعتماد / ملاحظة) بيتسجل هنا، وبيتحفظ في     */
   /*      المتصفح دايمًا + في الملف locations.json لما التطبيق يعمل على    */
   /*      السيرفر المحلي (node serve.js).                                  */
-  window.LOCORG_BUILD = '2026-12-07.8';
+  window.LOCORG_BUILD = '2026-12-08.1';
 
   /* ------------------------------------------------------------------ */
   function nowISO() { return new Date().toISOString(); }
@@ -247,6 +247,254 @@
   /* ------------------------------------------------------------------ */
   /* 3.b) طبقة التخزين السحابي (Google Apps Script + Google Sheets)       */
   /* ------------------------------------------------------------------ */
+  /* ============== نسخة أوفلاين: كاش + صندوق صادر ==============
+     mode: 'auto' (متصل) أو 'offline' (شغال من غير نت — كل تعديل بيتحفظ محليًا
+     وبيترفع للشيت أول ما ترجع أونلاين). */
+  var CACHE_KEY = 'locorg.cache.v1';
+  var OUT_KEY = 'locorg.outbox.v1';
+  var MODE_KEY = 'locorg.mode.v1';
+
+  var CACHE = {
+    save: function (parts) {
+      try {
+        var old = CACHE.load() || {};
+        Object.keys(parts || {}).forEach(function (k) { old[k] = parts[k]; });
+        old.at = new Date().toISOString();
+        localStorage.setItem(CACHE_KEY, JSON.stringify(old));
+      } catch (e) {}
+    },
+    load: function () {
+      try { return JSON.parse(localStorage.getItem(CACHE_KEY) || 'null'); } catch (e) { return null; }
+    },
+    clear: function () { try { localStorage.removeItem(CACHE_KEY); } catch (e) {} }
+  };
+
+  /* ============ نسخة أوفلاين مخصّصة حسب صلاحية المستخدم ============
+     لما المستخدم يختار «أوفلاين» بنعمل لقطة من البيانات المسموح له بيها بس:
+     مسؤول / «كل الصفوف» = كل البيانات، وحساب صف = طلبة صفه وزياراتهم ورحلاتهم. */
+  var OFF_KEY = 'locorg.offline.v1';
+
+  var OFFLINE = {
+    scope: function () {
+      var sess = (window.LOCORG_AUTH && window.LOCORG_AUTH.get()) || state.auth || {};
+      var g = Number(sess.grade);
+      var adm = !!(sess.admin === true || sess.admin === 1 || sess.admin === '1');
+      if (adm || g === 0) return { all: true, grade: g, admin: adm };
+      return { all: false, grade: g, admin: adm };
+    },
+    allowedIds: function (scope) {
+      var idx = {};
+      (window.PEOPLE || []).forEach(function (p) {
+        if (scope.all || Number(p.grade) === Number(scope.grade)) idx[String(p.id)] = 1;
+      });
+      return idx;
+    },
+    build: function () {
+      var scope = OFFLINE.scope();
+      var ids = OFFLINE.allowedIds(scope);
+      var people = (window.PEOPLE || []).filter(function (p) { return ids[String(p.id)]; });
+      var doc = STORE.doc || {};
+      var visits = {};
+      Object.keys(doc.visits || {}).forEach(function (k) {
+        if (!ids[k]) return;
+        var arr = (doc.visits[k] || []).filter(function (v) { return v && !v.__gone; });
+        if (arr.length) visits[k] = arr;
+      });
+      var places = {};
+      Object.keys(doc.places || {}).forEach(function (k) {
+        if (ids[k]) places[k] = doc.places[k];
+      });
+      var regions = {};
+      Object.keys(doc.regions || {}).forEach(function (k) { regions[k] = doc.regions[k]; });
+      var journeys = (state.journeys || []).filter(function (j) {
+        if (scope.all) return true;
+        return (j.ids || []).some(function (id) { return ids[String(id)]; });
+      }).map(function (j) {
+        var copy = JSON.parse(JSON.stringify(j));
+        if (!scope.all) copy.ids = (j.ids || []).filter(function (id) { return ids[String(id)]; });
+        return copy;
+      });
+      var snap = {
+        at: new Date().toISOString(),
+        email: ((window.LOCORG_AUTH && window.LOCORG_AUTH.get()) || state.auth || {}).email || '',
+        scope: scope,
+        people: people, visits: visits, places: places, regions: regions, journeys: journeys
+      };
+      try { localStorage.setItem(OFF_KEY, JSON.stringify(snap)); } catch (e) {}
+      return snap;
+    },
+    load: function () {
+      try { return JSON.parse(localStorage.getItem(OFF_KEY) || 'null'); } catch (e) { return null; }
+    },
+    apply: function (snap) {
+      snap = snap || OFFLINE.load();
+      if (!snap) return false;
+      if (Array.isArray(snap.people) && snap.people.length) {
+        window.PEOPLE = snap.people;
+        PEOPLE_SRC.fromSheet = true;
+      }
+      var doc = STORE.doc || (STORE.doc = {});
+      doc.visits = snap.visits || {};
+      doc.places = snap.places || {};
+      doc.regions = snap.regions || {};
+      state.journeys = snap.journeys || [];
+      saveJSON(LS_PLACES, doc);
+      state.offlineAt = snap.at;
+      return true;
+    },
+    clear: function () { try { localStorage.removeItem(OFF_KEY); } catch (e) {} },
+    info: function () {
+      var s2 = OFFLINE.load();
+      if (!s2) return null;
+      var nv = 0;
+      Object.keys(s2.visits || {}).forEach(function (k) { nv += (s2.visits[k] || []).length; });
+      var bytes = 0;
+      try { bytes = (localStorage.getItem(OFF_KEY) || '').length; } catch (e) {}
+      return { at: s2.at, students: (s2.people || []).length, visits: nv,
+        journeys: (s2.journeys || []).length, kb: Math.max(1, Math.round(bytes / 1024)),
+        all: !!(s2.scope && s2.scope.all), grade: s2.scope ? s2.scope.grade : null };
+    }
+  };
+
+  function OFF_LABEL() {
+    try {
+      var i = OFFLINE.info();
+      if (!i) return '';
+      return i.students + ' طالب، ' + i.visits + ' زيارة، ' + i.journeys + ' رحلة (' + i.kb + ' ك.ب)';
+    } catch (e) { return ''; }
+  }
+
+  var NET = {
+    mode: 'auto',
+    queue: [],
+    busy: false,
+    init: function () {
+      try { NET.mode = localStorage.getItem(MODE_KEY) === 'offline' ? 'offline' : 'auto'; } catch (e) {}
+      try { NET.queue = JSON.parse(localStorage.getItem(OUT_KEY) || '[]') || []; } catch (e) { NET.queue = []; }
+      NET.ui();
+    },
+    offline: function () { return NET.mode === 'offline'; },
+    _save: function () {
+      try { localStorage.setItem(OUT_KEY, JSON.stringify(NET.queue)); } catch (e) {}
+    },
+    _saveMode: function () {
+      try { localStorage.setItem(MODE_KEY, NET.mode === 'offline' ? 'offline' : 'auto'); } catch (e) {}
+    },
+    push: function (op) {
+      op.at = new Date().toISOString();
+      NET.queue.push(op);
+      NET._save();
+      NET.ui();
+      setSaveState('pending', 'محفوظ محليًا — هيرفع لما ترجع أونلاين');
+    },
+    count: function () { return NET.queue.length; },
+    clear: function () { NET.queue = []; NET._save(); NET.ui(); },
+
+    /* تشغيل/إيقاف الأوفلاين */
+    toggle: function () {
+      if (NET.offline()) {
+        NET.mode = 'auto'; NET._saveMode(); NET.ui();
+        var n = NET.count();
+        showBanner(n ? ('🌐 رجعت أونلاين — برفع ' + n + ' تعديل…') : '🌐 رجعت أونلاين — بحدّث البيانات…');
+        NET.flush().then(function () {
+          return STORE.loadSheets().then(function () { return JOURNEYS.reload(); });
+        }).then(function () {
+          OFFLINE.clear();
+          buildRecords(); buildStatusChips(); buildVisitChips(); applyFilter();
+          if (typeof syncJourneysUI === 'function') syncJourneysUI();
+          showBanner('✅ أونلاين — البيانات متزامنة مع الشيت' + (n ? (' (' + n + ' تعديل اترفع)') : ''));
+        }).catch(function () {});
+      } else {
+        /* أوفلاين: نحدّث الأول من الشيت (لو متاح) وبعدين ناخد لقطة المسموح */
+        var sc0 = OFFLINE.scope();
+        var nAll = OFFLINE.allowedIds(sc0);
+        var howMany = Object.keys(nAll).length;
+        var askTxt = ['تجهيز نسخة أوفلاين؟', '',
+          'هيتنسخ للأجهزة: ' + howMany + ' طالب' +
+            (sc0.all ? ' (كل الصفوف)' : (' (صف ' + sc0.grade + ' فقط)')) +
+            ' + زياراتهم ومناطقهم ورحلاتهم.', '',
+          'الشغل بعد كده بيتحفظ على الجهاز وبيترفع للشيت لما ترجع أونلاين.'].join('\n');
+        if (!confirm(askTxt)) return;
+        showBanner('… بجهّز نسخة أوفلاين');
+        var prep = (API.enabled() && !NET.offline())
+          ? Promise.resolve(STORE.loadSheets())
+              .then(function () { return JOURNEYS.reload(); })
+              .catch(function () {})
+          : Promise.resolve();
+        prep.then(function () {
+        var snap = OFFLINE.build();
+        var cnt = (snap.people || []).length;
+        NET.mode = 'offline'; NET._saveMode(); NET.ui();
+        OFFLINE.apply(snap);
+        buildRecords(); buildStatusChips(); buildVisitChips(); applyFilter();
+        if (typeof syncJourneysUI === 'function') syncJourneysUI();
+        showBanner('📴 أوفلاين — نُسخت ' + cnt + ' طالب' +
+          (snap.scope.all ? ' (كل الصفوف)' : (' (صف ' + snap.scope.grade + ')')) +
+          ' وتعديلاتك هتترفع لما ترجع أونلاين.');
+        });
+      }
+    },
+
+    /* رفع كل العمليات المعلّقة بالترتيب */
+    flush: function () {
+      if (NET.busy) return Promise.resolve({ ok: false, busy: true });
+      if (!NET.queue.length) { NET.ui(); return Promise.resolve({ ok: true, sent: 0 }); }
+      if (!API.enabled()) return Promise.resolve({ ok: false, error: 'مفيش رابط شيت' });
+      NET.busy = true;
+      NET.ui();
+      var sent = 0, failed = null;
+      var chain = Promise.resolve();
+      NET.queue.slice().forEach(function (op) {
+        chain = chain.then(function () {
+          if (failed) return;
+          var payload = API.authParams();
+          payload.action = op.a;
+          Object.keys(op).forEach(function (k) { if (k !== 'a' && k !== 'at') payload[k] = op[k]; });
+          return API.get(payload, 30000).then(function (r) {
+            if (r && r.ok === false && !/موجود|مكرر|already/i.test(String(r.error))) {
+              failed = (r.error || 'فشل') + ' — ' + op.a;
+              return;
+            }
+            sent++;
+            NET.queue.shift();
+            NET._save();
+            NET.ui();
+          }).catch(function (e) { failed = e.message + ' — ' + op.a; });
+        });
+      });
+      return chain.then(function () {
+        NET.busy = false;
+        NET.ui();
+        if (failed) {
+          showBanner('⚠️ اترفع ' + sent + ' عملية، وفيه واحدة فشلت: ' + esc(failed));
+          return { ok: false, sent: sent, error: failed };
+        }
+        showBanner('✅ اترفع ' + sent + ' تعديل للشيت');
+        setSaveState('ok');
+        return { ok: true, sent: sent };
+      });
+    },
+
+    /* شريط الحالة في الهيدر */
+    ui: function () {
+      var b = document.getElementById('btnNet');
+      if (!b) return;
+      var n = NET.queue.length;
+      b.classList.toggle('off', NET.offline());
+      b.classList.toggle('pend', n > 0);
+      b.innerHTML = NET.offline()
+        ? '📴 أوفلاين' + (n ? ' <b>(' + digit(n) + ')</b>' : '')
+        : (n ? '⬆️ رفع <b>(' + digit(n) + ')</b>' : '🌐 أونلاين');
+      var inf = OFF_LABEL();
+      b.setAttribute('data-tip', NET.offline()
+        ? 'وضع أوفلاين' + (inf ? ' — ' + inf : '') +
+          ': الشغل بيتحفظ على الجهاز. اضغط للرجوع أونلاين ورفع التعديلات' +
+          (n ? ' (' + n + ' تعديل مستني)' : '')
+        : (n ? 'فيه ' + n + ' تعديل محفوظ محليًا — اضغط للرفع للشيت'
+             : 'متصل بالشيت. اضغط للشغل أوفلاين من غير نت'));
+    }
+  };
+
   var API = {
     base: function () {
       var c = window.LOCORG_CONFIG || {};
@@ -283,6 +531,7 @@
     /* قراءة بـ JSONP (Apps Script مابيردش على CORS، فـ JSONP أضمن شيء) */
     get: function (params, timeoutMs) {
       return new Promise(function (resolve, reject) {
+        if (NET.offline()) { reject(new Error('وضع أوفلاين — مفيش اتصال')); return; }
         if (!API.enabled()) { reject(new Error('لا يوجد رابط API في config.js')); return; }
         var cb = '__locorgCb' + Math.floor(Math.random() * 1e9);
         var url = API.base() + (API.base().indexOf('?') < 0 ? '?' : '&') + API.qs(params) +
@@ -356,6 +605,7 @@
           if (res && res.ok && (res.people || []).length) {
             window.PEOPLE = res.people.map(PEOPLE_SRC.normalize);
             PEOPLE_SRC.fromSheet = true;
+            try { CACHE.save({ people: window.PEOPLE }); } catch (e) {}
             return true;
           }
           var err = String((res && res.error) || '');
@@ -624,6 +874,7 @@
       ok: ['💾 محفوظ في ' + where, '#12805c'],
       saving: ['… جاري الحفظ في ' + where, '#5f6b80'],
       browser: ['💾 محفوظ في المتصفح فقط (نفّذ start.bat أو اربط Google Sheets)', '#a05200'],
+      pending: ['📴 محفوظ على الجهاز — هيرفع للشيت لما ترجع أونلاين', '#a05200'],
       error: ['⚠️ الحفظ في ' + where + ' فشل — محفوظ في المتصفح: ' + (msg || STORE.lastError || ''), '#c92a2a']
     };
     var v = map[mode] || map.browser;
@@ -1350,6 +1601,7 @@
   /* تنبيه واضح لو السيرفر منشور بنسخة قديمة — ساعتها الرحلات والزيارات مش هتتحفظ */
   function checkServerVersion() {
     if (!API.enabled()) return;
+    if (NET.offline()) return;
     var params = API.authParams();
     params.action = 'ping';
     API.get(params, 12000).then(function (res) {
@@ -4653,6 +4905,7 @@
         if (res && res.ok && res.journeys) {
           state.journeys = res.journeys;
           JOURNEYS._reloadOk = true;
+          try { CACHE.save({ journeys: state.journeys }); } catch (e) {}
         } else {
           JOURNEYS._reloadOk = false;
         }
@@ -4684,10 +4937,16 @@
       local.push(mirrored);
       state.journeys = local;
       syncJourneysUI();
-      /* بلا شيت: بنحفظ محليًا وبس (قائمة الرحلات بتتخزن في localStorage) */
-      if (!API.enabled()) {
+      /* بلا شيت أو أوفلاين: بنحفظ محليًا + نجهّز العملية لصندوق الصادر */
+      if (!API.enabled() || NET.offline()) {
         JOURNEYS._persistLocal();
-        return Promise.resolve({ ok: true, local: true, name: payload.name });
+        if (NET.offline() && API.enabled()) {
+          NET.push({ a: 'saveJourney', name: payload.name, date: payload.date,
+            servants: payload.servants, ids: payload.ids, status: payload.status,
+            note: payload.note });
+          if (oldName) NET.push({ a: 'deleteJourney', name: oldName });
+        }
+        return Promise.resolve({ ok: true, local: true, name: payload.name, offline: NET.offline() });
       }
       return API.post(payload).then(function () {
         /* تغيير الاسم: نحذف الصف القديم بعد ما الجديد اتكتب */
@@ -4714,7 +4973,10 @@
       state.journeys = (state.journeys || []).filter(function (j) { return j.name !== name; });
       syncJourneysUI();
       JOURNEYS._persistLocal();
-      if (!API.enabled()) return Promise.resolve({ ok: true, local: true, name: name });
+      if (!API.enabled() || NET.offline()) {
+        if (NET.offline() && API.enabled()) NET.push({ a: 'deleteJourney', name: name });
+        return Promise.resolve({ ok: true, local: true, name: name });
+      }
       var payload = API.authParams();
       payload.action = 'deleteJourney';
       payload.name = name;
@@ -4739,8 +5001,8 @@
       };
       var day = dayOf(when);
 
-      /* بلا شيت: بنكتب الزيارات محليًا (مفيش سيرفر) */
-      if (!API.enabled()) {
+      /* بلا شيت أو أوفلاين: بنكتب الزيارات محليًا وبنحجز العملية للرفع بعدين */
+      if (!API.enabled() || NET.offline()) {
         var doc0 = visitsDoc();
         var added0 = 0;
         ids.forEach(function (id) {
@@ -4749,20 +5011,23 @@
             return dayOf(v.at) === day && String(v.by || '') === servants;
           })) return;
           arr.push({ at: day, by: servants, notes: noteOf(id), user: u,
-            addedAt: new Date().toISOString() });
+            addedAt: new Date().toISOString(), pending: true });
           added0++;
         });
         state.journeys = (state.journeys || []).filter(function (x) { return x.name !== name; });
         syncJourneysUI();
         JOURNEYS._persistLocal();
         STORE.persist();
+        if (NET.offline() && API.enabled()) {
+          NET.push({ a: 'completeJourney', name: name, date: day });
+        }
         buildRecords();
         buildStatusChips();
         buildVisitChips();
         applyFilter();
         refreshAfterChange();
         return Promise.resolve({ ok: true, local: true, visited: ids.length,
-          added: added0, date: day, servants: servants });
+          added: added0, date: day, servants: servants, offline: NET.offline() });
       }
 
       /* مع الشيت: completeJourney هو الكاتب الوحيد للزيارات */
@@ -4887,6 +5152,20 @@
         pending: true
       });
       STORE.persist();
+      if (API.enabled()) {
+        if (NET.offline()) {
+          NET.push({ a: 'addVisit', id: id, at: dayOf((v && v.at) || todayISO()),
+            by: String((v && v.by) || '').trim(), notes: String((v && v.notes) || '').trim() });
+        } else {
+          var pv = API.authParams();
+          pv.action = 'addVisit';
+          pv.id = id;
+          pv.at = dayOf((v && v.at) || todayISO());
+          pv.by = String((v && v.by) || '').trim();
+          pv.notes = String((v && v.notes) || '').trim();
+          API.get(pv, 25000).catch(function () {});
+        }
+      }
       return arr.length;
     },
     remove: function (id, at) {
@@ -4899,7 +5178,9 @@
       if (!doc[id].length) delete doc[id];
       STORE.persist();
       /* على الشيت: الحذف لازم يتم هناك كمان */
-      if (API.enabled()) {
+      if (API.enabled() && NET.offline()) {
+        NET.push({ a: 'deleteVisit', id: id, day: day, by: (victim && victim.by) || '' });
+      } else if (API.enabled()) {
         var payload = API.authParams();
         payload.action = 'deleteVisit';
         payload.id = id;
@@ -6597,7 +6878,13 @@
     };
     $('btnExport').onclick = exportModal;
     initTooltips();
-        $('btnSettings').onclick = settingsModal;
+        if ($('btnNet')) {
+      $('btnNet').onclick = function () {
+        if (!NET.offline() && NET.count()) { NET.flush(); return; }
+        NET.toggle();
+      };
+    }
+    $('btnSettings').onclick = settingsModal;
     if ($('btnDataAdmin')) $('btnDataAdmin').onclick = dataAdminModal;
     if ($('btnUsersAdmin')) { $('btnUsersAdmin').onclick = usersAdminModal; }
     if ($('btnGeocode')) $('btnGeocode').onclick = function () { GEOCODE.run(); };
@@ -6885,6 +7172,25 @@
     state.auth = sess;
     loadCfg();
     STORE.loadLocal();
+    NET.init();
+    /* لو المستخدم كان أوفلاين: نرجّع اللقطة المسموحة له بدل الشبكة */
+    if (NET.offline()) {
+      try { OFFLINE.apply(); } catch (e) {}
+      state.srvFeatures = [];
+    }
+    /* كاش أوفلاين: الطلبة والرحلات يظهروا فورًا قبل أي شبكة */
+    (function applyCache() {
+      var c = CACHE.load();
+      if (!c) return;
+      if (Array.isArray(c.people) && c.people.length && !(window.PEOPLE || []).length) {
+        window.PEOPLE = c.people;
+        PEOPLE_SRC.fromSheet = true;
+        state.cacheAt = c.at || '';
+      }
+      if (Array.isArray(c.journeys) && !(state.journeys || []).length) {
+        state.journeys = c.journeys;
+      }
+    })();
     buildRecords();
     state.shown = state.records.slice();
 
@@ -7055,6 +7361,7 @@
       fmtDist: fmtDist, fmtMins: fmtMins,
       JOURNEYS: JOURNEYS, syncJourneysUI: syncJourneysUI, fmtDMY: fmtDMY,
       journeysWindow: journeysWindow, completeJourneyModal: completeJourneyModal, journeyStudentsModal: journeyStudentsModal,
+      NET: NET, CACHE: CACHE, OFFLINE: OFFLINE,
       dataAdminModal: dataAdminModal, plannedStats: plannedStats, usersAdminModal: usersAdminModal,
       checkServerVersion: checkServerVersion,
       journeysModal: journeysModal
