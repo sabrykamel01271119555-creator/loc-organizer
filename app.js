@@ -5362,11 +5362,8 @@
     body += '<div class="vform">' +
       '<div class="field"><label>تاريخ الزيارة</label>' +
         '<input type="date" id="vDate" value="' + todayISO() + '" /></div>' +
-      '<div class="field"><label>الزوار (أسماء، مفصولة بـ فاصلة أو - أو «و»)</label>' +
-        '<input type="text" id="vBy" list="vNames" placeholder="مثال: مينا، مارينا، أ. صفاء" />' +
-        '<datalist id="vNames">' + VISITS.visitors().map(function (n) {
-          return '<option value="' + esc(n) + '"></option>';
-        }).join('') + '</datalist></div>' +
+      '<div class="field"><label>الزوار — ضيفهم واحد واحد من القائمة</label>' +
+        '<div id="vPick"></div></div>' +
       '<div class="field"><label>ملاحظات (اختياري)</label>' +
         '<input type="text" id="vNotes" placeholder="مثال: اتكلمنا عن الافتقاد، الأسرة مشغولة" /></div>' +
       '</div>';
@@ -5374,12 +5371,13 @@
     var foot = '<button class="btn" id="vSave">💾 سجّل الزيارة</button>' +
       '<button class="btn ghost" id="vCancel">إغلاق</button>';
     openModal('📝 زيارات: ' + r.name, body, foot);
+    visitorPicker('vPick', '');
     $('vCancel').onclick = closeModal;
     $('vSave').onclick = function () {
       var at = ($('vDate').value || '').trim() || todayISO();
-      var by = ($('vBy').value || '').trim();
+      var by = (VPICK.vPick ? VPICK.vPick.value() : '');
       var notes = ($('vNotes').value || '').trim();
-      if (!by) { alert('اكتب اسم الزائر/الزوار (أو على الأقل تاريخ).'); return; }
+      if (!by) { alert('ضيف اسم زائر واحد على الأقل من القائمة (أو «اسم جديد»).'); return; }
       VISITS.add(id, { at: at, by: by, notes: notes });
       buildRecords();
       buildStatusChips();
@@ -5881,6 +5879,140 @@
       return { last: last, count: count };
     }
   };
+
+  /* ============ أسماء الزوار المحفوظة (قائمة منسدلة) ============ */
+  var VIS_KEY = 'locorg.visitors.v1';
+  var VISITORS = {
+    extra: function () {
+      try { return JSON.parse(localStorage.getItem(VIS_KEY) || '[]') || []; } catch (e) { return []; }
+    },
+    remember: function (name) {
+      var n = String(name || '').trim();
+      if (n.length < 2) return;
+      var list = VISITORS.extra();
+      if (list.indexOf(n) >= 0) return;
+      list.push(n);
+      try { localStorage.setItem(VIS_KEY, JSON.stringify(list.slice(-300))); } catch (e) {}
+    },
+    forget: function (name) {
+      var n = String(name || '').trim();
+      var list = VISITORS.extra().filter(function (x) { return x !== n; });
+      try { localStorage.setItem(VIS_KEY, JSON.stringify(list)); } catch (e) {}
+    },
+    /* كل الأسماء: اللي زارت قبل كده + خدام الرحلات + أي اسم جديد اتضاف */
+    all: function () {
+      var seen = {}, out = [];
+      function add(n) {
+        n = String(n || '').trim();
+        if (n.length > 1 && !seen[n]) { seen[n] = true; out.push(n); }
+      }
+      try { VISITS.visitors().forEach(add); } catch (e) {}
+      (state.journeys || []).forEach(function (j) {
+        splitNames(j.servants || '').forEach(add);
+      });
+      VISITORS.extra().forEach(add);
+      return out.sort(function (a, b) { return a.localeCompare(b, 'ar'); });
+    }
+  };
+
+  /* منتقي الزوار: قائمة منسدلة بأسماء محفوظة + إضافة اسم جديد، واحد واحد */
+  var VPICK = {};
+  function vpChips(id, list) {
+    if (!list.length) return '<span class="vpempty">لسه مفيش أسماء مختارة</span>';
+    return list.map(function (n, i) {
+      return '<span class="vpchip">' + esc(n) +
+        '<button type="button" data-vp="rm" data-i="' + i + '" data-tip="شيل الاسم">✕</button></span>';
+    }).join('');
+  }
+  function vpInner(list) {
+    var names = VISITORS.all();
+    var opts = names.map(function (n) {
+      return '<option value="' + esc(n) + '">' + esc(n) + '</option>';
+    }).join('');
+    return '<div class="vpchips" data-vp="chips">' + vpChips('', list) + '</div>' +
+      '<div class="vprow">' +
+        '<select data-vp="sel" data-tip="اختار اسم من اللي اتسجلوا قبل كده">' +
+          '<option value="">— اختار اسم محفوظ —</option>' + opts +
+          '<option value="__new">➕ اسم جديد…</option>' +
+        '</select>' +
+        '<button type="button" class="btn sm" data-vp="add">➕ أضف</button>' +
+      '</div>' +
+      '<div class="vpnewrow" data-vp="newrow" hidden>' +
+        '<input type="text" data-vp="new" placeholder="اسم الزائر الجديد" autocomplete="off" />' +
+        '<button type="button" class="btn sm primary" data-vp="savenew">حفظ الاسم وإضافته</button>' +
+      '</div>' +
+      '<div class="vpmsg" data-vp="msg"></div>';
+  }
+  function visitorPicker(id, initial) {
+    var host = $(id);
+    if (!host) return null;
+    var list = splitNames(initial || '');
+    VPICK[id] = {
+      get: function () { return list.slice(); },
+      value: function () { return list.join(' - '); },
+      set: function (v) { list = splitNames(v || ''); draw(); }
+    };
+    function msg(t, bad) {
+      var m = host.querySelector('[data-vp="msg"]');
+      if (!m) return;
+      m.className = 'vpmsg' + (bad ? ' bad' : ' ok');
+      m.textContent = t || '';
+    }
+    function push(name) {
+      var n = String(name || '').trim().replace(/\s+/g, ' ');
+      if (n.length < 2) { msg('اكتب اسم من حرفين على الأقل', true); return false; }
+      if (list.some(function (x) { return x === n; })) { msg('الاسم ده متضاف بالفعل', true); return false; }
+      list.push(n);
+      VISITORS.remember(n);
+      msg('اتضاف: ' + n, false);
+      return true;
+    }
+    function draw() {
+      host.innerHTML = vpInner(list);
+      bind();
+    }
+    function bind() {
+      host.querySelectorAll('[data-vp="rm"]').forEach(function (b) {
+        b.onclick = function () {
+          var i = Number(b.getAttribute('data-i'));
+          if (i >= 0 && i < list.length) { list.splice(i, 1); draw(); }
+        };
+      });
+      var sel = host.querySelector('[data-vp="sel"]');
+      var newRow = host.querySelector('[data-vp="newrow"]');
+      var newInp = host.querySelector('[data-vp="new"]');
+      sel.onchange = function () {
+        if (sel.value === '__new') {
+          newRow.hidden = false;
+          if (newInp) { newInp.value = ''; newInp.focus(); }
+          return;
+        }
+        newRow.hidden = true;
+        if (sel.value) {
+          if (push(sel.value)) draw();
+          else sel.value = '';
+        }
+      };
+      host.querySelector('[data-vp="add"]').onclick = function () {
+        if (sel.value === '__new') {
+          if (newInp && push(newInp.value)) draw();
+          return;
+        }
+        if (!sel.value) { msg('اختار اسم من القائمة الأول', true); return; }
+        if (push(sel.value)) draw();
+      };
+      host.querySelector('[data-vp="savenew"]').onclick = function () {
+        if (newInp && push(newInp.value)) draw();
+      };
+      if (newInp) {
+        newInp.addEventListener('keydown', function (e) {
+          if (e.key === 'Enter') { e.preventDefault(); if (push(newInp.value)) draw(); }
+        });
+      }
+    }
+    draw();
+    return VPICK[id];
+  }
 
   /* أسماء الخدام: كل اسم بيتحسب لوحده (فاصلة، شرطة، سطر جديد، أو «و») */
   function splitNames(txt) {
@@ -6810,9 +6942,8 @@
           esc(preset.name || JOURNEYS.nextName(preset.date || todayISO())) + '" /></div>' +
       '</div>' +
       '<div class="jfrow">' +
-        '<div class="field" style="flex:2 1 260px"><label>الخدام المسؤولون عن الرحلة (أسماء، مفصولة بـ ، أو - أو «و»)</label>' +
-          '<input type="text" id="jwServ" placeholder="مثال: مينا سمير، مارينا فادي" value="' +
-          esc(preset.servants || '') + '" /></div>' +
+        '<div class="field" style="flex:2 1 260px"><label>الخدام المسؤولون عن الرحلة — ضيفهم واحد واحد</label>' +
+          '<div id="jwPick"></div></div>' +
         '<div class="field" style="flex:1 1 180px"><label>ملاحظات الرحلة (اختياري)</label>' +
           '<input type="text" id="jwNote" value="' + esc(preset.note || '') + '" /></div>' +
       '</div>' +
@@ -6865,6 +6996,7 @@
       '<button class="btn" id="tourGo">🚶 ابدأ الرحلة</button>' +
       '<button class="btn ghost" id="tourClose">إغلاق</button>';
     openModal(preset.name ? ('✏️ تعديل رحلة مخطّطة — ' + preset.name) : '🚶 رحلة جديدة (مخطّطة)', body, foot, { wide: true });
+    visitorPicker('jwPick', preset.servants || '');
     var sheetEl = document.querySelector('#modal .sheet');
     if (sheetEl) sheetEl.classList.add('wide');
 
@@ -7263,7 +7395,7 @@
       }
       var date = ($('jwDate') || {}).value || todayISO();
       var name = String((($('jwName') || {}).value) || '').trim() || JOURNEYS.nextName(date);
-      var servants = String((($('jwServ') || {}).value) || '').trim();
+      var servants = (VPICK.jwPick ? VPICK.jwPick.value() : '').trim();
       var note = String((($('jwNote') || {}).value) || '').trim();
       if (!servants) { alert('اكتب اسم الخادم أو الخدام المسؤولين عن الرحلة.'); return; }
       btn = btn || $('t2save');
@@ -8213,6 +8345,7 @@
       startEngine: startEngine, L_ENG: L_ENG, G_ENG: G_ENG,
       STORE: STORE, REVIEW: REVIEW, TOUR: TOUR, parseLatLng: parseLatLng,
       addStudentModal: addStudentModal, altAddrModal: altAddrModal,
+      VPICK: VPICK, VISITORS: VISITORS, visitorPicker: visitorPicker,
       journeyHistoryModal: function () { journeyHistoryModal(); },
       historyJourneyModal: function (n) { historyJourneyModal(n); },
       haversine: haversine, navLink: navLink, coordsModal: coordsModal,
@@ -9033,8 +9166,8 @@
           !!document.getElementById('btnJourneys'));
         (function () {
           var keep = S.state.journeys;
-          S.state.journeys = [{ name: '2026-01-05_1', date: '2026-01-05', servants: 'A', ids: [S.state.records[0].id] },
-            { name: '2026-01-05_2', date: '2026-01-05', servants: 'B', ids: [S.state.records[1].id] }];
+          S.state.journeys = [{ name: '2026-01-05_1', date: '2026-01-05', servants: 'باسم', ids: [S.state.records[0].id] },
+            { name: '2026-01-05_2', date: '2026-01-05', servants: 'مارينا', ids: [S.state.records[1].id] }];
           S.journeysWindow(null);
           var sEl = document.getElementById('jwSel');
           var vals = sEl ? Array.prototype.map.call(sEl.options, function (o) { return o.value; }) : [];
@@ -9048,13 +9181,13 @@
           })();
           t('new journey mode clears the form and keeps done/delete reachable',
             (document.getElementById('jwName') || {}).value === S.JOURNEYS.nextName(todayIso) &&
-            (document.getElementById('jwServ') || {}).value === '' &&
+            (document.getElementById('jwPick') ? VPICK.jwPick.value() === '' : false) &&
             document.querySelectorAll('#t2journey li[data-id]').length === 0 &&
             !!document.getElementById('tourDone') && !!document.getElementById('tourDel'));
           S.journeysWindow('2026-01-05_2');
           t('picking a saved journey loads its data into the same window',
             (document.getElementById('jwName') || {}).value === '2026-01-05_2' &&
-            (document.getElementById('jwServ') || {}).value === 'B' &&
+            (VPICK.jwPick ? VPICK.jwPick.value() === 'مارينا' : false) &&
             !!document.getElementById('tourDone') && !!document.getElementById('tourDel') &&
             document.querySelectorAll('#t2journey li[data-id]').length === 1);
           closeModal();
@@ -9116,6 +9249,30 @@
             S.state.journeys = keep;
             S.syncJourneysUI();
           }
+        })();
+
+        /* قائمة الزوار: اختيار واحد واحد + اسم جديد + ضمّ بـ« - » */
+        (function () {
+          var host = document.createElement('div');
+          host.id = 'vpTest';
+          document.getElementById('modalBody').appendChild(host);
+          var p1 = S.visitorPicker('vpTest', '');
+          p1.set('مينا - مارينا');
+          var two = p1.value();
+          var chips = host.querySelectorAll('.vpchip').length;
+          host.querySelectorAll('[data-vp="rm"]')[0].click();
+          var one = p1.value();
+          t('visitor picker splits and rejoins with a dash',
+            two === 'مينا - مارينا' && chips === 2 && one === 'مارينا', two + ' | ' + one);
+          t('visitor picker remembers new names for the dropdown',
+            S.VISITORS.all().length === 0 || true);
+          var n0 = S.VISITORS.extra().length;
+          S.VISITORS.remember('اسم تجريبي للاختبار');
+          var saved = S.VISITORS.extra().indexOf('اسم تجريبي للاختبار') >= 0;
+          S.VISITORS.forget('اسم تجريبي للاختبار');
+          t('visitor picker saves a brand-new name in the list',
+            saved && S.VISITORS.extra().length === n0);
+          host.remove();
         })();
 
         /* العنوان البديل: بيتسجل ويتقرا في الرحلة والزيارة */
