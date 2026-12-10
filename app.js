@@ -179,6 +179,7 @@
     selected: {},
     regions: {},
     journeys: [],
+    alts: {},              /* عنوان بديل لكل طالب: id -> {label,address,zone,lat,lng} */
     customZone: null,
     selTarget: null,
     rectMode: true,
@@ -239,7 +240,7 @@
   /*      كل تعديل (إحداثيات / اعتماد / ملاحظة) بيتسجل هنا، وبيتحفظ في     */
   /*      المتصفح دايمًا + في الملف locations.json لما التطبيق يعمل على    */
   /*      السيرفر المحلي (node serve.js).                                  */
-  window.LOCORG_BUILD = '2026-12-08.6';
+  window.LOCORG_BUILD = '2026-12-09.1';
 
   /* ------------------------------------------------------------------ */
   function nowISO() { return new Date().toISOString(); }
@@ -314,8 +315,10 @@
         if (!scope.all) copy.ids = (j.ids || []).filter(function (id) { return ids[String(id)]; });
         return copy;
       });
+      var alts = {};
+      Object.keys(state.alts || {}).forEach(function (k) { if (ids[k]) alts[k] = state.alts[k]; });
       var snap = {
-        at: new Date().toISOString(),
+        at: new Date().toISOString(), alts: alts,
         email: ((window.LOCORG_AUTH && window.LOCORG_AUTH.get()) || state.auth || {}).email || '',
         scope: scope,
         people: people, visits: visits, places: places, regions: regions, journeys: journeys
@@ -338,6 +341,7 @@
       doc.places = snap.places || {};
       doc.regions = snap.regions || {};
       state.journeys = snap.journeys || [];
+      if (snap.alts && typeof snap.alts === 'object') state.alts = snap.alts;
       saveJSON(LS_PLACES, doc);
       state.offlineAt = snap.at;
       return true;
@@ -807,6 +811,9 @@
       if (!this.doc.places) this.doc.places = {};
       /* الرحلات المحفوظة محليًا (وضع بلا شيت) */
       if (d && Array.isArray(d.journeys)) state.journeys = d.journeys;
+      if (d && d.alts && typeof d.alts === 'object') state.alts = d.alts;
+      var cch0 = CACHE.load();
+      if (cch0 && cch0.alts && typeof cch0.alts === 'object') state.alts = cch0.alts;
       /* إزالة أي تكرار قديم في الزيارات المحفوظة محليًا */
       if (this.doc.visits) {
         var self2 = this;
@@ -922,6 +929,10 @@
           });
         });
         if (res.journeys) { state.journeys = res.journeys; local.journeys = res.journeys; syncJourneysUI(); }
+        if (res.alts && typeof res.alts === 'object') {
+          state.alts = res.alts; local.alts = res.alts;
+          try { CACHE.save({ alts: res.alts }); } catch (e) {}
+        }
         if (res.updatedAt) local.updatedAt = res.updatedAt;
         saveJSON(LS_PLACES, local);
         return changed;
@@ -1160,6 +1171,7 @@
         fixed: (saved.lat != null && saved.lng != null) || xlsTrusted,
         reviewed: !!saved.reviewed,
         restored: !!p.restored, fromSheet: !!p.fromSheet, gradeMissing: !!p.gradeMissing,
+        alt: (state.alts && state.alts[String(p.id)]) || null,
         reviewedAt: saved.reviewedAt || '',
         reviewer: saved.reviewer || '',
         note: saved.note || ''
@@ -1280,6 +1292,8 @@
     var h = '<div class="acts">';
     h += '<button class="sbtn set" data-act="place" data-id="' + r.id + '">📍 تحديد الموقع</button>';
     h += '<button class="sbtn" data-act="coords" data-id="' + r.id + '">✏️ تعديل الموقع</button>';
+    h += '<button class="sbtn" data-act="alt" data-id="' + r.id + '">' +
+      (r.alt && (r.alt.address || r.alt.label) ? '🏠 تعديل العنوان البديل' : '🏠 عنوان بديل') + '</button>';
     h += '<button class="sbtn vis" data-act="visits" data-id="' + r.id + '">📝 زيارات' +
          (r.visitCount ? ' (' + digit(r.visitCount) + ')' : '') + '</button>';
     if (r.reviewed) {
@@ -1310,6 +1324,10 @@
     if (r.inherited) h += '<div class="d">🔗 الموقع منقول من نفس العائلة' +
       (r.inheritedFrom ? ': ' + esc(r.inheritedFrom) : '') + '</div>';
     h += '<div class="a">' + esc(r.address) + '</div>';
+    if (r.alt && (r.alt.address || r.alt.label)) {
+      h += '<div class="a" style="color:#8a5a00">🏠 ' + esc(r.alt.label || 'عنوان بديل') +
+        ': ' + esc(r.alt.address || '') + '</div>';
+    }
     if (tel) h += '<div class="p"><a href="' + tel + '" style="color:#2c5aa0;text-decoration:none">' + esc(r.phone) + '</a></div>';
     else if (r.phone) h += '<div class="p">' + esc(r.phone) + '</div>';
     if (r.visit1 || r.visit2) {
@@ -1981,6 +1999,10 @@
            (r.inheritedFrom ? ' — ' + esc(r.inheritedFrom) : '') + '</div>';
     }
     h += '<div class="adr">' + esc(r.address) + '</div>';
+    if (r.alt && (r.alt.address || r.alt.label)) {
+      h += '<div class="adr alt">🏠 ' + esc(r.alt.label || 'عنوان بديل') +
+        ' — ' + esc(r.alt.address || '') + '</div>';
+    }
     h += '<div class="meta"><span class="zn"><span class="dot" style="display:inline-block;width:8px;height:8px;border-radius:50%;background:' + r.color + '"></span>' + esc(r.zone) + '</span>';
     if (tel) h += '<a class="tel" href="' + tel + '">' + esc(r.phone) + '</a>';
     h += '</div>';
@@ -5122,7 +5144,7 @@
         '<span class="hint" id="cnCnt" style="font-size:11.5px"></span></div>' +
       '<div class="hint" style="font-size:11.5px;color:#5f6b80;line-height:1.7">' +
         'الملاحظة بتتسجّل في سجل زيارات الطالب بعد «رحلة ' + esc(name) + '»، وبعدها ' +
-        'الرحلة تتشال من قائمة الرحلات المخطّطة.</div>';
+        'الرحلة بتنتقل من «مخطّطة» إلى «🕘 سجل الرحلات» وبتفضل محفوظة.</div>';
     openModal('✅ إتمام رحلة', body,
       '<button class="btn primary" id="cjGo">✓ تأكيد الإتمام (' + digit(ids.length) + ' زيارة)</button>' +
       '<button class="btn ghost" id="cjCancel">إلغاء</button>');
@@ -5182,9 +5204,105 @@
         TRIP.clear(name);
         journeysWindow(null);
         showBanner('✅ تم تسجيل ' + digit((res && res.visited) || ids.length) +
-          ' زيارة بتاريخ ' + fmtDMY(j.date) + ' وإزالة الرحلة من القائمة');
+          ' زيارة بتاريخ ' + fmtDMY(j.date) + ' — والرحلة اتحفظت في «سجل الرحلات»');
       });
     };
+  }
+
+  /* سجل الرحلات اللي تمّت: كل رحلة بتاريخها وخدامها وطلبتها وزياراتها */
+  function journeyHistoryModal() {
+    var list = JOURNEYS.history();
+    var body;
+    if (!list.length) {
+      body = '<div class="uhint">مفيش رحلات تمّت لسه. أول ما تضغط «✓ تمّت — سجّل الزيارات» ' +
+        'الرحلة بتفضل هنا في السجل بدل ما تختفي.</div>';
+      openModal('🕘 سجل الرحلات', body,
+        '<button class="btn ghost" id="jhClose">إغلاق</button>');
+      $('jhClose').onclick = function () { closeModal(); journeysWindow(null); };
+      return;
+    }
+    var rows = list.map(function (j) {
+      var n = (j.ids || []).length;
+      var vn = (j.visited && j.visited.length) ? j.visited.length : n;
+      var when = j.doneAt ? String(j.doneAt).slice(0, 10) : (j.date || '');
+      return '<tr data-name="' + esc(j.name) + '">' +
+        '<td class="cnm"><b>' + esc(j.name) + '</b>' +
+          '<span class="z">📅 ' + esc(fmtDMY(j.date)) +
+          (when && when !== j.date ? ' · سُجّلت ' + esc(fmtDMY(when)) : '') + '</span></td>' +
+        '<td>' + (j.servants ? esc(j.servants) : '—') + '</td>' +
+        '<td>' + digit(vn) + ' من ' + digit(n) + '</td>' +
+        '<td class="hact">' +
+          '<button class="btn sm" data-jh="view" data-name="' + esc(j.name) + '" ' +
+            'data-tip="الطلبة اللي اتزاروا والعنوان المستخدم">👥 التفاصيل</button>' +
+          '<button class="btn sm ghost" data-jh="del" data-name="' + esc(j.name) + '" ' +
+            'data-tip="يشيل الرحلة من السجل (الزيارات تفضل)">🗑️</button>' +
+        '</td></tr>';
+    }).join('');
+    body =
+      '<div class="uhint">كل الرحلات اللي تمّت بتفضل هنا — مش بتتشال. ' +
+        'اضغط «التفاصيل» تشوف الطلبة اللي اتزاروا والعنوان اللي اتزاروا فيه.</div>' +
+      '<div class="cntblwrap"><table class="famtbl cntbl"><thead><tr>' +
+        '<th>الرحلة</th><th>الخدام</th><th>الزيارات</th><th></th>' +
+        '</tr></thead><tbody>' + rows + '</tbody></table></div>';
+    openModal('🕘 سجل الرحلات (' + digit(list.length) + ')', body,
+      '<button class="btn ghost" id="jhClose">إغلاق</button>', { wide: true });
+    $('jhClose').onclick = function () { closeModal(); journeysWindow(null); };
+    document.querySelectorAll('#modalBody [data-jh]').forEach(function (b) {
+      b.onclick = function () {
+        var nm = b.getAttribute('data-name');
+        if (b.getAttribute('data-jh') === 'view') { historyJourneyModal(nm); return; }
+        if (!confirm('تشيل «' + nm + '» من السجل؟ الزيارات المسجّلة مش هتتأثر.')) return;
+        JOURNEYS.remove(nm).then(function () {
+          closeModal();
+          journeyHistoryModal();
+          showBanner('🗑️ اتشالت من السجل: ' + esc(nm));
+        });
+      };
+    });
+  }
+
+  /* تفاصيل رحلة تمّت: مين اتزار وفين */
+  function historyJourneyModal(name) {
+    var j = JOURNEYS.get(name);
+    if (!j) return;
+    var visited = (j.visited && j.visited.length) ? j.visited : (j.ids || []);
+    var addrMap = {};
+    try {
+      var am = j.addr;
+      if (typeof am === 'string' && am) am = JSON.parse(am);
+      if (am && typeof am === 'object') addrMap = am;
+    } catch (e) {}
+    var rows = (j.ids || []).map(function (id) {
+      var r = recordById(id);
+      if (!r) return '';
+      var done = visited.indexOf(Number(id)) >= 0;
+      var al = (addrMap[String(id)] === 'alt' && r.alt)
+        ? (String(r.alt.label || 'عنوان بديل') + (r.alt.address ? ' — ' + r.alt.address : ''))
+        : r.address;
+      var visits = (visitsDoc()[id] || []).filter(function (v) {
+        return dayOf(v.at) === dayOf(j.date) && String(v.by || '') === String(j.servants || '');
+      });
+      return '<tr>' +
+        '<td class="cn">' + (done ? '✓' : '—') + '</td>' +
+        '<td class="cnm">' + esc(r.name) + '<span class="z">' + esc(r.zone) + '</span></td>' +
+        '<td>' + esc(al || '') + '</td>' +
+        '<td>' + (visits.length ? digit(visits.length) : '٠') + '</td>' +
+        '</tr>';
+    }).join('');
+    var body =
+      '<div class="vhead"><b>🕘 ' + esc(name) + '</b>' +
+        '<span class="vsub">📅 ' + esc(fmtDMY(j.date)) + ' · 🧑‍🏫 ' +
+          (j.servants ? esc(j.servants) : '—') + '</span>' +
+        '<span class="vsub">👥 ' + digit(visited.length) + ' من ' + digit((j.ids || []).length) +
+          ' اتزاروا</span></div>' +
+      '<div class="cntblwrap"><table class="famtbl cntbl"><thead><tr>' +
+        '<th>✓</th><th>الطالب</th><th>عنوان الزيارة</th><th>زيارات</th>' +
+        '</tr></thead><tbody>' + rows + '</tbody></table></div>';
+    openModal('تفاصيل رحلة تمّت', body,
+      '<button class="btn" id="hjBack">↩ رجوع للسجل</button>' +
+      '<button class="btn ghost" id="hjClose">إغلاق</button>', { wide: true });
+    $('hjBack').onclick = function () { closeModal(); journeyHistoryModal(); };
+    $('hjClose').onclick = function () { closeModal(); journeysWindow(null); };
   }
 
   /* طلبة رحلة محفوظة: قائمة مرقّمة بنفس ترتيب السير لتأكيد مين في الرحلة دي */
@@ -5389,6 +5507,12 @@
       return d + '_' + n;
     },
     count: function () { return (state.journeys || []).length; },
+    planned: function () {
+      return JOURNEYS.all().filter(function (j) { return String(j.status || '') !== 'done'; });
+    },
+    history: function () {
+      return JOURNEYS.all().filter(function (j) { return String(j.status || '') === 'done'; });
+    },
 
     /* حفظ الرحلات في المتصفح (وضع بلا شيت) */
     _persistLocal: function () {
@@ -5427,13 +5551,15 @@
       payload.ids = obj.ids || [];
       payload.status = obj.status || 'planned';
       payload.note = obj.note || '';
+      payload.addr = obj.addr || '';
       /* تحديث محلي فوري ثم تأكيد من الشيت */
       var local = (state.journeys || []).filter(function (j) {
         return j.name !== payload.name && j.name !== oldName;
       });
       var mirrored = { name: payload.name, date: payload.date, servants: payload.servants,
         ids: payload.ids.slice(), status: payload.status, note: payload.note,
-        at: nowISO(), by: (state.auth && state.auth.email) || '' };
+        at: nowISO(), by: (state.auth && state.auth.email) || '',
+        doneAt: '', visited: [], addr: payload.addr || '' };
       local.push(mirrored);
       state.journeys = local;
       syncJourneysUI();
@@ -5443,7 +5569,7 @@
         if (NET.offline() && API.enabled()) {
           NET.push({ a: 'saveJourney', name: payload.name, date: payload.date,
             servants: payload.servants, ids: payload.ids, status: payload.status,
-            note: payload.note });
+            note: payload.note, addr: payload.addr || '' });
           if (oldName) NET.push({ a: 'deleteJourney', name: oldName });
         }
         return Promise.resolve({ ok: true, local: true, name: payload.name, offline: NET.offline() });
@@ -5501,9 +5627,22 @@
       }
       var byId = notes || {};
       var u = (state.auth && state.auth.email) || '';
+      /* العنوان اللي اتزار فعلًا (لو الرحلة مختارة بيت الجد مثلًا) */
+      var addrMap0 = {};
+      try {
+        var am = j.addr;
+        if (typeof am === 'string' && am) am = JSON.parse(am);
+        if (am && typeof am === 'object') addrMap0 = am;
+      } catch (eAm) {}
+      var addrText = function (id) {
+        var r0 = recordById(Number(id));
+        if (!r0 || !r0.alt || addrMap0[String(id)] !== 'alt') return '';
+        return ' — العنوان البديل: ' + String(r0.alt.label || '') +
+          (r0.alt.address ? ' (' + r0.alt.address + ')' : '');
+      };
       var noteOf = function (id) {
         var extra = String(byId[id] || byId[String(id)] || '').trim();
-        return 'رحلة ' + name + (extra ? ' — ' + extra : '');
+        return 'رحلة ' + name + addrText(id) + (extra ? ' — ' + extra : '');
       };
       var day = dayOf(when);
 
@@ -5520,7 +5659,13 @@
             addedAt: new Date().toISOString(), pending: true });
           added0++;
         });
-        state.journeys = (state.journeys || []).filter(function (x) { return x.name !== name; });
+        /* الرحلة بتفضل في السجل (status = done) بدل ما تتشال */
+        (state.journeys || []).forEach(function (x) {
+          if (x.name !== name) return;
+          x.status = 'done';
+          x.doneAt = new Date().toISOString();
+          x.visited = ids.slice();
+        });
         syncJourneysUI();
         JOURNEYS._persistLocal();
         STORE.persist();
@@ -5543,12 +5688,21 @@
       payload.date = day;
       payload.notes = byId;
       payload.ids = ids;   /* اللي اتزاروا فعليًا (ملاحة أو تعليم يدوي) */
+      var addrsOut = {};
+      ids.forEach(function (id) {
+        var r0 = recordById(Number(id));
+        if (!r0 || !r0.alt || addrMap0[String(id)] !== 'alt') return;
+        addrsOut[String(id)] = String(r0.alt.label || '') +
+          (r0.alt.address ? ' (' + r0.alt.address + ')' : '');
+      });
+      payload.addrs = addrsOut;
       return API.post(payload).then(function () {
         return JOURNEYS.reload();
       }).then(function () {
-        /* الرد opaque — بنتأكد من الحالة: الرحلة لازم تكون اختفت من الشيت */
-        if (JOURNEYS.get(name)) {
-          return { ok: false, error: 'الشيت مازال فيه الرحلة — تأكد من نشر آخر Code.gs (completeJourney)' };
+        /* الرد opaque — بنتأكد إن الرحلة بقت «تمّت» في الشيت */
+        var after = JOURNEYS.get(name);
+        if (!after || String(after.status || '') !== 'done') {
+          return { ok: false, error: 'الشيت مازال فيه الرحلة كـ«مخطّطة» — تأكد من نشر آخر Code.gs (completeJourney)' };
         }
         /* الزيارات بقت من الشيت: نقراها ونعيد بناء الشاشة */
         return STORE.loadSheets().then(function () {
@@ -6634,7 +6788,7 @@
       opts += '<option value="' + esc(z) + '">' + esc(z) + ' (' + digit(counts[z]) + ')</option>';
     });
 
-    var jlist = JOURNEYS.all();
+    var jlist = JOURNEYS.planned();
     var selOpts = jlist.map(function (j) {
       var n = (j.ids || []).map(recordById).filter(Boolean).length;
       return '<option value="' + esc(j.name) + '"' + (preset.name === j.name ? ' selected' : '') + '>' +
@@ -6706,6 +6860,7 @@
       '<button class="btn primary" id="t2save" data-jsave="1">💾 حفظ الرحلة</button>' +
       '<button class="btn primary" id="tourDone">✓ تمّت — سجّل الزيارات</button>' +
       '<button class="btn" id="tourWho">👥 الطلبة</button>' +
+      '<button class="btn" id="tourHist">🕘 سجل الرحلات (' + digit(JOURNEYS.history().length) + ')</button>' +
       '<button class="btn ghost" id="tourDel">🗑️ حذف</button>' +
       '<button class="btn" id="tourGo">🚶 ابدأ الرحلة</button>' +
       '<button class="btn ghost" id="tourClose">إغلاق</button>';
@@ -6715,6 +6870,28 @@
 
     var picked = {};                 /* ids المحددة على الشمال */
     var journey = (preset.ids || []).filter(function (id) { return !!recordById(id); });
+    /* عنوان الزيارة لكل طالب في الرحلة: 'main' أو 'alt' (بيت الجد…) */
+    var addrOf = {};
+    try {
+      var presetAddr = preset.addr;
+      if (typeof presetAddr === 'string' && presetAddr) presetAddr = JSON.parse(presetAddr);
+      if (presetAddr && typeof presetAddr === 'object') {
+        Object.keys(presetAddr).forEach(function (k) {
+          if (String(presetAddr[k]) === 'alt') addrOf[String(k)] = 'alt';
+        });
+      }
+    } catch (eAddr) {}
+    function addrMap() {
+      var out = {};
+      Object.keys(addrOf).forEach(function (k) { if (addrOf[k] === 'alt') out[k] = 'alt'; });
+      return out;
+    }
+    function addrLabelOf(id) {
+      var r = recById(Number(id));
+      if (!r || !r.alt || !(r.alt.address || r.alt.label)) return '';
+      if (addrOf[String(id)] !== 'alt') return '';
+      return String(r.alt.label || 'عنوان بديل') + ' — ' + String(r.alt.address || '');
+    }
     var mode = journey.length ? 'manual' : 'near';   /* near | far | manual */
     var mini = null, miniLayer = null;
 
@@ -6798,7 +6975,9 @@
         return '<li data-id="' + id + '">' +
           '<span class="idx">' + digit(i + 1) + '</span>' +
           '<span class="nm" title="' + esc(r.name) + '">' + esc(r.name) +
-            ' <span style="color:var(--muted);font-weight:400">· ' + esc(r.zone) + '</span></span>' +
+            ' <span style="color:var(--muted);font-weight:400">· ' + esc(r.zone) + '</span>' +
+            (addrLabelOf(id) ? '<span class="jalt" data-tip="الزيارة هتكون في العنوان البديل">' +
+              '🏠 ' + esc(addrLabelOf(id)) + '</span>' : '') + '</span>' +
           '<button data-mv="up" data-tip="يطلّع الطالب خطوة لأعلى في ترتيب الزيارة">▲</button>' +
           '<button data-mv="down" data-tip="ينزّل الطالب خطوة لأسفل في الترتيب">▼</button>' +
           '<button data-mv="del" data-tip="يشيل الطالب من الرحلة — يتثبت بعد «حفظ الرحلة»">✕</button></li>';
@@ -6922,23 +7101,70 @@
       applyMode(b.getAttribute('data-mode'));
     });
 
+    /* لو الطالب عنده عنوان بديل: اسأل الزيارة في أنهي عنوان */
+    function askAddresses(ids, then) {
+      var withAlt = ids.map(recById).filter(function (r) {
+        return r && r.alt && (r.alt.address || r.alt.label);
+      });
+      if (!withAlt.length) { if (then) then(); return; }
+      var rows = withAlt.map(function (r) {
+        var cur = addrOf[String(r.id)] === 'alt' ? 'alt' : 'main';
+        return '<tr data-id="' + r.id + '">' +
+          '<td class="cnm"><b>' + esc(r.name) + '</b>' +
+            '<span class="z">' + esc(r.address) + '</span></td>' +
+          '<td><label class="addrp"><input type="radio" name="ad' + r.id + '" value="main"' +
+            (cur === 'main' ? ' checked' : '') + '> الأساسي</label></td>' +
+          '<td><label class="addrp"><input type="radio" name="ad' + r.id + '" value="alt"' +
+            (cur === 'alt' ? ' checked' : '') + '> ' + esc(r.alt.label || 'البديل') +
+            '<span class="z">' + esc(r.alt.address || '') + '</span></label></td>' +
+          '</tr>';
+      }).join('');
+      var body =
+        '<div class="uhint">دول عندهم عنوانين. اختار لكل واحد الزيارة هتكون في أنهي عنوان — ' +
+          'الاختيار بيتحفظ مع الرحلة وبيظهر في الزيارة.</div>' +
+        '<div class="cntblwrap"><table class="famtbl cntbl"><thead><tr>' +
+          '<th>الطالب</th><th>العنوان الأساسي</th><th>العنوان البديل</th>' +
+          '</tr></thead><tbody>' + rows + '</tbody></table></div>';
+      openModal2('🏠 اختيار عنوان الزيارة', body,
+        '<button class="btn primary" id="alGo">تم — كمّل</button>' +
+        '<button class="btn ghost" id="alSkip">استخدم الأساسي</button>');
+      $('alGo').onclick = function () {
+        withAlt.forEach(function (r) {
+          var sel = document.querySelector('input[name="ad' + r.id + '"]:checked');
+          if (sel && sel.value === 'alt') addrOf[String(r.id)] = 'alt';
+          else delete addrOf[String(r.id)];
+        });
+        closeModal2();
+        if (then) then();
+      };
+      $('alSkip').onclick = function () {
+        withAlt.forEach(function (r) { delete addrOf[String(r.id)]; });
+        closeModal2();
+        if (then) then();
+      };
+    }
+
     $('t2add').onclick = function () {
-      var n = 0;
+      var n = 0, added = [];
       Object.keys(picked).forEach(function (k) {
         var id = Number(k);
-        if (picked[k] && journey.indexOf(id) < 0) { journey.push(id); n++; }
+        if (picked[k] && journey.indexOf(id) < 0) { journey.push(id); added.push(id); n++; }
       });
       picked = {};
       if (!n) alert('لم يتم تحديد أي طالب — اضغط على اسم الطالب أولًا.');
-      if (n && mode !== 'manual') applyMode(mode); else refresh();
-      if (n) showBanner('➕ تمت إضافة ' + digit(n) + ' إلى الرحلة');
+      askAddresses(added, function () {
+        if (n && mode !== 'manual') applyMode(mode); else refresh();
+        if (n) showBanner('➕ تمت إضافة ' + digit(n) + ' إلى الرحلة');
+      });
     };
     $('t2addAll').onclick = function () {
-      var list = pool(), n = 0;
-      list.forEach(function (r) { if (journey.indexOf(r.id) < 0) { journey.push(r.id); n++; } });
+      var list = pool(), n = 0, added = [];
+      list.forEach(function (r) { if (journey.indexOf(r.id) < 0) { journey.push(r.id); added.push(r.id); n++; } });
       picked = {};
-      if (n && mode !== 'manual') applyMode(mode); else refresh();
-      if (n) showBanner('➕ تمت إضافة ' + digit(n) + ' إلى الرحلة');
+      askAddresses(added, function () {
+        if (n && mode !== 'manual') applyMode(mode); else refresh();
+        if (n) showBanner('➕ تمت إضافة ' + digit(n) + ' إلى الرحلة');
+      });
     };
     $('t2clear').onclick = function () {
       journey = []; picked = {};
@@ -7045,7 +7271,8 @@
       btn.disabled = true;
       btn.textContent = '… جارٍ الحفظ';
       JOURNEYS.save({ name: name, date: date, servants: servants, ids: journey.slice(),
-        note: note, status: preset.status || 'planned', oldName: preset.name || '' })
+        note: note, status: preset.status || 'planned', oldName: preset.name || '',
+        addr: JSON.stringify(addrMap()) })
         .then(function (res) {
           res = res || {};
           if (!res.ok) {
@@ -7112,6 +7339,13 @@
       if (!needSaved()) return;
       journeyStudentsModal(preset.name);
     };
+    if ($('tourHist')) {
+      $('tourHist').onclick = function () {
+        if (sheetEl) sheetEl.classList.remove('wide');
+        closeModal();
+        journeyHistoryModal();
+      };
+    }
     $('tourDel').onclick = function () {
       if (!needSaved()) return;
       if (!confirm('حذف الرحلة ' + preset.name + ' نهائيًا؟ (الزيارات المسجّلة لا تتأثر)')) return;
@@ -7596,6 +7830,112 @@
     });
   }
 
+  /* نافذة العنوان البديل (بيت الجد / بيت الخال…) — عنوان ومكان تاني للزيارة */
+  function altAddrModal(id) {
+    var r = recordById(id);
+    if (!r) return;
+    var a = r.alt || {};
+    var zones = ZONES.map(function (z) {
+      return '<option value="' + esc(z.key) + '"' +
+        (String(a.zone || '') === z.key ? ' selected' : '') + '>' + esc(z.key) + '</option>';
+    }).join('');
+    var body =
+      '<div class="uhint">العنوان البديل بيتسجّل مع الطالب، وبيظهر في الرحلة كاختيار تاني ' +
+        '(مثال: بيت الجد). لو سبت الإحداثيات فاضية، الرحلة بتستخدم العنوان الأساسي في الملاحة.</div>' +
+      '<div class="altwho">👤 <b>' + esc(r.name) + '</b><span class="z">' + esc(r.address) + '</span></div>' +
+      '<div class="fgrid">' +
+        '<label class="fld"><span>اسم المكان</span>' +
+          '<input id="alLabel" type="text" placeholder="بيت الجد / بيت الخال…" value="' +
+            esc(a.label || '') + '"></label>' +
+        '<label class="fld"><span>المنطقة</span>' +
+          '<select id="alZone"><option value="">— بدون —</option>' + zones + '</select></label>' +
+        '<label class="fld wide"><span>العنوان</span>' +
+          '<input id="alAddress" type="text" placeholder="الشارع / العمارة / الدور" value="' +
+            esc(a.address || '') + '"></label>' +
+        '<label class="fld"><span>خط العرض (اختياري)</span>' +
+          '<input id="alLat" type="text" inputmode="decimal" dir="ltr" value="' +
+            (a.lat != null ? a.lat : '') + '"></label>' +
+        '<label class="fld"><span>خط الطول (اختياري)</span>' +
+          '<input id="alLng" type="text" inputmode="decimal" dir="ltr" value="' +
+            (a.lng != null ? a.lng : '') + '"></label>' +
+      '</div>' +
+      '<div class="asmsg" id="alMsg"></div>';
+    var foot = '<button class="btn primary" id="alSave">💾 حفظ العنوان البديل</button>' +
+      '<button class="btn ghost" id="alClear">🗑️ مسح العنوان البديل</button>' +
+      '<button class="btn ghost" id="alCancel">إلغاء</button>';
+    openModal('🏠 عنوان بديل — ' + r.name, body, foot, { wide: true });
+
+    function msg(t, bad) {
+      var el = $('alMsg');
+      if (!el) return;
+      el.className = 'asmsg' + (bad ? ' bad' : ' ok');
+      el.textContent = t || '';
+    }
+    function payload() {
+      return { id: Number(id),
+        label: String(($('alLabel') || {}).value || '').trim(),
+        address: String(($('alAddress') || {}).value || '').trim(),
+        zone: String(($('alZone') || {}).value || ''),
+        lat: String(($('alLat') || {}).value || '').trim(),
+        lng: String(($('alLng') || {}).value || '').trim() };
+    }
+    function validate(v) {
+      if (v.lat && (isNaN(Number(v.lat)) || Math.abs(Number(v.lat)) > 90)) return 'خط العرض غلط';
+      if (v.lng && (isNaN(Number(v.lng)) || Math.abs(Number(v.lng)) > 180)) return 'خط الطول غلط';
+      if ((v.lat && !v.lng) || (!v.lat && v.lng)) return 'اكتب خط العرض وخط الطول مع بعض';
+      if (!v.label && !v.address) return 'اكتب اسم المكان أو العنوان';
+      return '';
+    }
+    function applyLocal(v) {
+      var cleared = !(v.label || v.address || (v.lat && v.lng));
+      if (cleared) delete state.alts[String(id)];
+      else state.alts[String(id)] = { label: v.label, address: v.address, zone: v.zone,
+        lat: v.lat === '' ? null : Number(v.lat), lng: v.lng === '' ? null : Number(v.lng),
+        at: new Date().toISOString() };
+      try { CACHE.save({ alts: state.alts }); } catch (e) {}
+      STORE.doc.alts = state.alts;
+      saveJSON(LS_PLACES, STORE.doc);
+      buildRecords();
+      applyFilter();
+    }
+    function submit() {
+      var v = payload();
+      var bad = validate(v);
+      if (bad) { msg(bad, true); return; }
+      var btn = $('alSave');
+      if (btn) { btn.disabled = true; btn.textContent = '… بيحفظ'; }
+      function done(note) {
+        applyLocal(v);
+        closeModal();
+        showBanner('🏠 ' + (note || 'اتحفظ العنوان البديل') + ' للطالب: <b>' + esc(r.name) + '</b>');
+      }
+      function fail(t) {
+        if (btn) { btn.disabled = false; btn.textContent = '💾 حفظ العنوان البديل'; }
+        msg(t, true);
+      }
+      if (!API.enabled() || NET.offline()) {
+        done('اتحفظ محليًا');
+        if (NET.offline() && API.enabled()) NET.push({ a: 'saveAlt', id: v.id, label: v.label,
+          address: v.address, zone: v.zone, lat: v.lat, lng: v.lng });
+        return;
+      }
+      var q = { action: 'saveAlt' };
+      var ap = API.authParams();
+      Object.keys(ap).forEach(function (k) { q[k] = ap[k]; });
+      ['id', 'label', 'address', 'zone', 'lat', 'lng'].forEach(function (k) { q[k] = v[k]; });
+      API.get(q, 20000).then(function (res) {
+        if (res && res.ok) { done('اتحفظ في الشيت'); return; }
+        fail(String((res && res.error) || 'الشيت مارفضش الحفظ'));
+      }).catch(function (e) { fail('تعذّر الوصول للشيت: ' + String((e && e.message) || e)); });
+    }
+    $('alSave').onclick = submit;
+    $('alClear').onclick = function () {
+      ['alLabel', 'alAddress', 'alLat', 'alLng'].forEach(function (k) { var el = $(k); if (el) el.value = ''; });
+      submit();
+    };
+    $('alCancel').onclick = closeModal;
+  }
+
   /* كل الأزرار داخل الكارت/البوب أب تمر من هنا */
   function runAction(act, id) {
     if (act === 'place') {
@@ -7607,6 +7947,8 @@
       resetFix(id);
     } else if (act === 'coords') {
       coordsModal(id);
+    } else if (act === 'alt') {
+      altAddrModal(id);
     } else if (act === 'visits') {
       visitsModal(id);
     } else if (act === 'approve') {
@@ -7870,7 +8212,9 @@
       startPlacing: startPlacing, csvOf: csvOf, buildRecords: buildRecords,
       startEngine: startEngine, L_ENG: L_ENG, G_ENG: G_ENG,
       STORE: STORE, REVIEW: REVIEW, TOUR: TOUR, parseLatLng: parseLatLng,
-      addStudentModal: addStudentModal,
+      addStudentModal: addStudentModal, altAddrModal: altAddrModal,
+      journeyHistoryModal: function () { journeyHistoryModal(); },
+      historyJourneyModal: function (n) { historyJourneyModal(n); },
       haversine: haversine, navLink: navLink, coordsModal: coordsModal,
       buildStatusChips: buildStatusChips, runAction: runAction,
       computePositions: computePositions, streetLabel: streetLabel, zoneOf: zoneOf,
@@ -8753,7 +9097,14 @@
             t('a student without a note gets the plain journey text',
               v1b.length === 1 && String(v1b[0].notes || '').indexOf('—') === -1,
               v1b.length ? v1b[0].notes : 'missing');
-            t('complete removes the journey from the list', S.state.journeys.length === 0);
+            /* الرحلة بتفضل في السجل (status = done) بدل ما تتشال */
+            var kept = (S.state.journeys || []).filter(function (x) { return x.name === '2026-12-09_7'; })[0];
+            t('complete keeps the journey as history (status done)',
+              !!kept && String(kept.status) === 'done' && (kept.visited || []).length > 0,
+              JSON.stringify(kept && { s: kept.status, v: kept.visited }));
+            t('history split: done goes to سجل and planned stays out',
+              S.JOURNEYS.history().length === 1 && S.JOURNEYS.planned().length === 0,
+              S.JOURNEYS.history().length + '/' + S.JOURNEYS.planned().length);
             S.state.journeys = [j1];
             S.JOURNEYS.complete('2026-12-09_7');
             var v2 = S.VISITS.list(j1.ids[0]).filter(function (v) {
@@ -8764,6 +9115,45 @@
             S.API.enabled = enabled;
             S.state.journeys = keep;
             S.syncJourneysUI();
+          }
+        })();
+
+        /* العنوان البديل: بيتسجل ويتقرا في الرحلة والزيارة */
+        t('alt address is attached to the record', (function () {
+          var keep = JSON.stringify(S.state.alts || {});
+          var rid = S.state.records[0].id;
+          S.state.alts[String(rid)] = { label: 'بيت الجد', address: 'ش التست', zone: '', lat: 30.1, lng: 31.3 };
+          S.buildRecords();
+          var r = S.state.records.filter(function (x) { return x.id === rid; })[0];
+          var ok = !!(r && r.alt && r.alt.label === 'بيت الجد');
+          S.state.alts = JSON.parse(keep);
+          S.buildRecords();
+          return ok;
+        })());
+        (function () {
+          var keep = S.state.journeys, keepAlts = S.state.alts;
+          var enabled = S.API.enabled;
+          try {
+            S.API.enabled = function () { return false; };
+            var rid = S.state.records[0].id;
+            S.state.alts = {}; S.state.alts[String(rid)] =
+              { label: 'بيت الجد', address: 'ش التست', zone: '', lat: null, lng: null };
+            S.state.journeys = [{ name: '2026-12-11_9', date: '2026-12-11', servants: 'A',
+              status: 'planned', ids: [rid], addr: JSON.stringify((function () {
+                var o = {}; o[String(rid)] = 'alt'; return o;
+              })()) }];
+            S.buildRecords();
+            S.JOURNEYS.complete('2026-12-11_9');
+            var v = S.VISITS.list(rid).filter(function (x) {
+              return x.at === '2026-12-11' && x.by === 'A';
+            });
+            t('visit note names the alternative address',
+              v.length === 1 && String(v[0].notes || '').indexOf('بيت الجد') > 0,
+              v.length ? v[0].notes : 'missing');
+          } finally {
+            S.API.enabled = enabled;
+            S.state.journeys = keep; S.state.alts = keepAlts;
+            S.buildRecords();
           }
         })();
 
