@@ -822,6 +822,7 @@
           (self2.doc.visits[id] || []).forEach(function (v) {
             if (!v) return;
             v.at = dayOf(v.at);
+            v.by = normVisitors(v.by);
             var k = String(v.at) + '|' + String(v.by || '').trim();
             if (seen2[k]) return;
             seen2[k] = true;
@@ -894,8 +895,12 @@
           Object.keys(srv).forEach(function (k) {
             var a = srv[k], b = local[kind][k];
             if (kind === 'visits' && a && a.length) {
-              /* تواريخ الزيارات لازم تفضل YYYY-MM-DD (الشيت بيرجّع طوابع/أرقام) */
-              a = a.map(function (v) { if (v) v.at = dayOf(v.at); return v; });
+              /* تواريخ الزيارات لازم تفضل YYYY-MM-DD (الشيت بيرجّع طوابع/أرقام)
+                 وأسماء الزوار بتتوحّد بصيغة «اسم - اسم» */
+              a = a.map(function (v) {
+                if (v) { v.at = dayOf(v.at); v.by = normVisitors(v.by); }
+                return v;
+              });
             }
             if (kind === 'visits' && Array.isArray(a)) {
               /* الشيت هو المرجع: بناخد زياراته، ونحتفظ بزيارة محلية بس لو
@@ -928,7 +933,12 @@
             }
           });
         });
-        if (res.journeys) { state.journeys = res.journeys; local.journeys = res.journeys; syncJourneysUI(); }
+        if (res.journeys) {
+          (res.journeys || []).forEach(function (j) {
+            if (j) j.servants = normVisitors(j.servants);
+          });
+          state.journeys = res.journeys; local.journeys = res.journeys; syncJourneysUI();
+        }
         if (res.alts && typeof res.alts === 'object') {
           state.alts = res.alts; local.alts = res.alts;
           try { CACHE.save({ alts: res.alts }); } catch (e) {}
@@ -6192,6 +6202,14 @@
   }
 
   /* أسماء الخدام: كل اسم بيتحسب لوحده (فاصلة، شرطة، سطر جديد، أو «و») */
+  /* كل أسماء الزوار بصيغة موحّدة: «اسم - اسم» — حتى القديم اللي اتكتب
+     بـ«،» أو «و» أو مسافات يبقى زي بعضه في كل الشاشات */
+  function normVisitors(by) {
+    var list = splitNames(by);
+    if (!list.length) return String(by || '').trim();
+    return list.join(' - ');
+  }
+
   function splitNames(txt) {
     return String(txt || '')
       .split(new RegExp('[,،/\\n;]+|\\s+و\\s+|\\s+[-–—]\\s*|\\s*[-–—]\\s+'))
@@ -8549,7 +8567,7 @@
       startEngine: startEngine, L_ENG: L_ENG, G_ENG: G_ENG,
       STORE: STORE, REVIEW: REVIEW, TOUR: TOUR, parseLatLng: parseLatLng,
       addStudentModal: addStudentModal, altAddrModal: altAddrModal,
-      VPICK: VPICK, VISITORS: VISITORS, visitorPicker: visitorPicker,
+      VPICK: VPICK, VISITORS: VISITORS, visitorPicker: visitorPicker, normVisitors: normVisitors,
       syncZonesToSheet: syncZonesToSheet,
       journeyHistoryModal: function () { journeyHistoryModal(); },
       historyJourneyModal: function (n) { historyJourneyModal(n); },
@@ -9469,7 +9487,15 @@
           var one = p1.value();
           t('visitor picker splits and rejoins with a dash',
             two === 'مينا - مارينا' && chips === 2 && one === 'مارينا', two + ' | ' + one);
-          t('saved names split a dash-joined legacy visit', (function () {
+          t('visitor strings are normalised to a single dash format', (function () {
+          var a = S.normVisitors('مستر توتي - مستر مننا - مستر صبري');
+          var b = S.normVisitors('مستر كريستين، مستر دولابي، مستر صبري');
+          var c = S.normVisitors('مستر يوسف و مستر صبري');
+          return a === 'مستر توتي - مستر مننا - مستر صبري' &&
+                 b === 'مستر كريستين - مستر دولابي - مستر صبري' &&
+                 c === 'مستر يوسف - مستر صبري';
+        })());
+        t('saved names split a dash-joined legacy visit', (function () {
           var rid = S.state.records[0].id;
           var keep = (S.STORE.doc.visits || {})[String(rid)];
           S.VISITS.add(rid, { at: '2026-10-01', by: 'اسم أ - اسم ب - اسم ج' });
