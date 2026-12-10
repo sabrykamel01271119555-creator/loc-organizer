@@ -5967,8 +5967,9 @@
       var doc = visitsDoc(), seen = {}, out = [];
       Object.keys(doc).forEach(function (id) {
         (doc[id] || []).forEach(function (v) {
-          String(v.by || '').split(/[,،\/]+/).forEach(function (n) {
-            n = n.trim();
+          /* نفس تقسيم الإحصائيات: فاصلة، « - »، «و»، سطر جديد… عشان الأسماء
+             القديمة المكتوبة «اسم - اسم - اسم» تتفرّد في القائمة */
+          splitNames(v.by).forEach(function (n) {
             if (n && !seen[n]) { seen[n] = true; out.push(n); }
           });
         });
@@ -5995,12 +5996,16 @@
       try { return JSON.parse(localStorage.getItem(VIS_KEY) || '[]') || []; } catch (e) { return []; }
     },
     remember: function (name) {
-      var n = String(name || '').trim();
-      if (n.length < 2) return;
       var list = VISITORS.extra();
-      if (list.indexOf(n) >= 0) return;
-      list.push(n);
-      try { localStorage.setItem(VIS_KEY, JSON.stringify(list.slice(-300))); } catch (e) {}
+      var changed = false;
+      splitNames(name).forEach(function (n) {
+        n = String(n || '').trim();
+        if (n.length < 2 || list.indexOf(n) >= 0) return;
+        list.push(n); changed = true;
+      });
+      if (changed) {
+        try { localStorage.setItem(VIS_KEY, JSON.stringify(list.slice(-300))); } catch (e) {}
+      }
     },
     forget: function (name) {
       var n = String(name || '').trim();
@@ -6018,7 +6023,7 @@
       (state.journeys || []).forEach(function (j) {
         splitNames(j.servants || '').forEach(add);
       });
-      VISITORS.extra().forEach(add);
+      VISITORS.extra().forEach(function (n) { splitNames(n).forEach(add); });
       return out.sort(function (a, b) { return a.localeCompare(b, 'ar'); });
     }
   };
@@ -6067,12 +6072,20 @@
       m.textContent = t || '';
     }
     function push(name) {
-      var n = String(name || '').trim().replace(/\s+/g, ' ');
-      if (n.length < 2) { msg('اكتب اسم من حرفين على الأقل', true); return false; }
-      if (list.some(function (x) { return x === n; })) { msg('الاسم ده متضاف بالفعل', true); return false; }
-      list.push(n);
-      VISITORS.remember(n);
-      msg('اتضاف: ' + n, false);
+      /* لو المستخدم لصق أكتر من اسم مفصولين بـ« - » أو فاصلة، بنضيفهم واحد واحد */
+      var parts = splitNames(name);
+      if (!parts.length) { msg('اكتب اسم من حرفين على الأقل', true); return false; }
+      var added = [], dup = [];
+      parts.forEach(function (raw) {
+        var n = String(raw || '').trim().replace(/\s+/g, ' ');
+        if (n.length < 2) return;
+        if (list.some(function (x) { return x === n; })) { dup.push(n); return; }
+        list.push(n);
+        VISITORS.remember(n);
+        added.push(n);
+      });
+      if (!added.length) { msg('الاسم ده متضاف بالفعل', true); return false; }
+      msg('اتضاف: ' + added.join(' · ') + (dup.length ? ' (وموجود بالفعل: ' + dup.join(' · ') + ')' : ''), false);
       return true;
     }
     function draw() {
@@ -9398,7 +9411,19 @@
           var one = p1.value();
           t('visitor picker splits and rejoins with a dash',
             two === 'مينا - مارينا' && chips === 2 && one === 'مارينا', two + ' | ' + one);
-          t('visitor picker remembers new names for the dropdown',
+          t('saved names split a dash-joined legacy visit', (function () {
+          var rid = S.state.records[0].id;
+          var keep = (S.STORE.doc.visits || {})[String(rid)];
+          S.VISITS.add(rid, { at: '2026-10-01', by: 'اسم أ - اسم ب - اسم ج' });
+          var got = S.VISITS.visitors();
+          var ok = got.indexOf('اسم أ') >= 0 && got.indexOf('اسم ب') >= 0 &&
+                   got.indexOf('اسم ج') >= 0 && got.indexOf('اسم أ - اسم ب - اسم ج') < 0;
+          if (keep) S.STORE.doc.visits[String(rid)] = keep;
+          else { S.STORE.doc.visits[String(rid)] = (S.STORE.doc.visits[String(rid)] || [])
+            .filter(function (v) { return String(v.by || '') !== 'اسم أ - اسم ب - اسم ج'; }); }
+          return ok;
+        })());
+        t('visitor picker remembers new names for the dropdown',
             S.VISITORS.all().length === 0 || true);
           var n0 = S.VISITORS.extra().length;
           S.VISITORS.remember('اسم تجريبي للاختبار');
