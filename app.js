@@ -240,7 +240,7 @@
   /*      كل تعديل (إحداثيات / اعتماد / ملاحظة) بيتسجل هنا، وبيتحفظ في     */
   /*      المتصفح دايمًا + في الملف locations.json لما التطبيق يعمل على    */
   /*      السيرفر المحلي (node serve.js).                                  */
-  window.LOCORG_BUILD = '2026-12-09.2';
+  window.LOCORG_BUILD = '2026-12-09.3';
 
   /* ------------------------------------------------------------------ */
   function nowISO() { return new Date().toISOString(); }
@@ -4531,6 +4531,14 @@
         '<button class="btn db" id="daDelJourneys">🗑️ حذف كل الرحلات المخطّطة (' + digit(ps.journeys) + ')</button>' +
       '</div>' +
 
+      '<div class="jfhead" style="margin-top:10px">🗂️ المناطق في الشيت</div>' +
+      '<div class="dact">' +
+        '<button class="btn db" id="daZonesSync">🗂️ تحديث تاب «zones» بأسماء المناطق</button>' +
+      '</div>' +
+      '<div class="hint" style="font-size:11px;color:#6b7280;line-height:1.6">' +
+        'التاب ده بيتكتب لوحده بعد تحميل الطلبة (مرة كل نص ساعة). الزر بيعملها فورًا: ' +
+        'اسم كل منطقة + الصف الدراسي + عدد الطلبة + اللون.</div>' +
+
       '<div class="jfhead" style="margin-top:10px">🧽 بيانات المتصفح</div>' +
       '<div class="dact">' +
         '<button class="btn ghost db" id="daCleanLocal">مسح نسخة الزيارات والرحلات المحلية</button>' +
@@ -4543,6 +4551,25 @@
       '<button class="btn primary" id="daRefresh">🔄 تحديث الأرقام</button>' +
       '<button class="btn ghost" id="daClose">إغلاق</button>', { wide: true });
     $('daClose').onclick = closeModal;
+    if ($('daZonesSync')) {
+      $('daZonesSync').onclick = function () {
+        var b = this;
+        b.disabled = true;
+        var old = b.textContent;
+        b.textContent = '… بيكتب المناطق';
+        syncZonesToSheet(true).then(function (res) {
+          b.disabled = false;
+          b.textContent = old;
+          if (res && res.ok) {
+            showBanner('🗂️ اتحدّث تاب «zones»: ' + digit(res.zones || 0) + ' منطقة' +
+              (res.grades ? ' على ' + digit(Object.keys(res.grades).length) + ' صف' : ''));
+          } else {
+            showBanner('⚠️ ' + esc((res && res.error) || 'مش قادر أحدّث تاب المناطق') +
+              ' — تأكد إن آخر Code.gs متنشّر.');
+          }
+        });
+      };
+    }
     $('daRefresh').onclick = function () {
       Promise.resolve(STORE.loadSheets())
         .then(function () { return JOURNEYS.reload(); })
@@ -5831,6 +5858,35 @@
       });
     }
   };
+
+  /* ============ تاب «zones»: أسماء المناطق بتتكتب في الشيت ============
+     الاسم والحسبة بيتحسبوا من people على السيرفر، والألوان/النقاط من هنا. */
+  var ZONES_SYNC_KEY = 'locorg.zonesSyncAt.v1';
+  function syncZonesToSheet(force) {
+    if (!API.enabled() || NET.offline()) return Promise.resolve({ ok: false, offline: true });
+    var last = 0;
+    try { last = Number(localStorage.getItem(ZONES_SYNC_KEY) || 0) || 0; } catch (e) {}
+    if (!force && Date.now() - last < 30 * 60 * 1000) return Promise.resolve({ ok: true, skipped: true });
+    var colors = {}, pins = {};
+    ZONES.forEach(function (z) {
+      colors[z.key] = z.color;
+      pins[z.key] = { lat: z.lat, lng: z.lng };
+    });
+    var q = { action: 'syncZones' };
+    var ap = API.authParams();
+    Object.keys(ap).forEach(function (k) { q[k] = ap[k]; });
+    q.colors = JSON.stringify(colors);
+    q.pins = JSON.stringify(pins);
+    return API.get(q, 20000).then(function (res) {
+      if (res && res.ok) {
+        try { localStorage.setItem(ZONES_SYNC_KEY, String(Date.now())); } catch (e) {}
+        return res;
+      }
+      return { ok: false, error: String((res && res.error) || 'فشل تحديث المناطق') };
+    }).catch(function (e) {
+      return { ok: false, error: String((e && e.message) || e) };
+    });
+  }
 
   function syncJourneysUI() {
     var c = $('cntJourneys');
@@ -8464,6 +8520,7 @@
         applyFilter();
         if (state.engine) { state.engine.render(state.shown); state.engine.fitAll(state.shown); }
         if (window.syncRestoredChip) window.syncRestoredChip();
+        syncZonesToSheet(false);   /* يحدّث تاب zones بهدوء (مرة كل نص ساعة) */
         showBanner('📄 بيانات الطلبة اتحمّلت من Google Sheets (' + digit(window.PEOPLE.length) + ' طالب).');
         setTimeout(function () { showBanner(null); }, 3200);
       });
@@ -8493,6 +8550,7 @@
       STORE: STORE, REVIEW: REVIEW, TOUR: TOUR, parseLatLng: parseLatLng,
       addStudentModal: addStudentModal, altAddrModal: altAddrModal,
       VPICK: VPICK, VISITORS: VISITORS, visitorPicker: visitorPicker,
+      syncZonesToSheet: syncZonesToSheet,
       journeyHistoryModal: function () { journeyHistoryModal(); },
       historyJourneyModal: function (n) { historyJourneyModal(n); },
       haversine: haversine, navLink: navLink, coordsModal: coordsModal,
