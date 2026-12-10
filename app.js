@@ -7423,7 +7423,7 @@
           var prow = e.target.closest('.t2row');
           if (!prow) return;
           e.stopPropagation();
-          askAddresses([Number(prow.dataset.id)], function () { drawPool(); });
+          askOneAddress(Number(prow.dataset.id), function () { drawPool(); });
           return;
         }
         var row = e.target.closest('.t2row');
@@ -7438,7 +7438,10 @@
           var rec0 = recById(id);
           if (rec0 && rec0.alt && (rec0.alt.address || rec0.alt.label) &&
               addrOf[String(id)] == null) {
-            askAddresses([id], function () { drawPool(); });
+            askOneAddress(id, function (ok) {
+              if (!ok) picked[id] = false;      /* إلغاء = يتشال من التحديد */
+              drawPool();
+            });
           }
         }
       });
@@ -7452,74 +7455,109 @@
     /* لو الطالب عنده عنوان بديل: اسأل الزيارة في أنهي عنوان */
     /* لو الطالب عنده عنوان بديل: اسأل الزيارة في أنهي عنوان.
        opts.onlyUndecided = نسأل بس اللي لسه ماتقررش له عنوان */
-    function askAddresses(ids, then, opts) {
-      var onlyUndecided = !!(opts && opts.onlyUndecided);
-      var withAlt = ids.map(recById).filter(function (r) {
-        if (!r || !r.alt || !(r.alt.address || r.alt.label)) return false;
-        if (onlyUndecided && addrOf[String(r.id)] != null) return false;
-        return true;
-      });
-      if (!withAlt.length) { if (then) then(); return; }
-      var rows = withAlt.map(function (r) {
-        var cur = addrOf[String(r.id)] === 'alt' ? 'alt' : 'main';
-        return '<tr data-id="' + r.id + '">' +
-          '<td class="cnm"><b>' + esc(r.name) + '</b>' +
-            '<span class="z">' + esc(r.address) + '</span></td>' +
-          '<td><label class="addrp"><input type="radio" name="ad' + r.id + '" value="main"' +
-            (cur === 'main' ? ' checked' : '') + '> الأساسي</label></td>' +
-          '<td><label class="addrp"><input type="radio" name="ad' + r.id + '" value="alt"' +
-            (cur === 'alt' ? ' checked' : '') + '> ' + esc(r.alt.label || 'البديل') +
-            '<span class="z">' + esc(r.alt.address || '') + '</span></label></td>' +
-          '</tr>';
-      }).join('');
+    /* سؤال عنوان الزيارة لطالب واحد: موافق = يتضاف للرحلة، إلغاء = يتشال */
+    function askOneAddress(id, cb) {
+      var r = recById(id);
+      if (!r || !r.alt || !(r.alt.address || r.alt.label)) { cb(true); return; }
+      var cur = addrOf[String(id)] === 'alt' ? 'alt' : 'main';
       var body =
-        '<div class="uhint">' + (withAlt.length === 1
-          ? 'الطالب ده عنده عنوانين — الزيارة هتكون في أنهي عنوان؟'
-          : 'دول عندهم عنوانين. اختار لكل واحد الزيارة هتكون في أنهي عنوان.') +
-          ' الاختيار بيتحفظ مع الرحلة وبيظهر في الزيارة.</div>' +
-        '<div class="cntblwrap"><table class="famtbl cntbl"><thead><tr>' +
-          '<th>الطالب</th><th>العنوان الأساسي</th><th>العنوان البديل</th>' +
-          '</tr></thead><tbody>' + rows + '</tbody></table></div>';
-      openModal2('🏠 اختيار عنوان الزيارة' +
-        (withAlt.length === 1 ? ' — ' + withAlt[0].name : ''), body,
-        '<button class="btn primary" id="alGo">تم — كمّل</button>' +
-        '<button class="btn ghost" id="alSkip">استخدم الأساسي</button>');
-      $('alGo').onclick = function () {
-        withAlt.forEach(function (r) {
-          var sel = document.querySelector('input[name="ad' + r.id + '"]:checked');
-          addrOf[String(r.id)] = (sel && sel.value === 'alt') ? 'alt' : 'main';
-        });
+        '<div class="uhint">الطالب ده عنده عنوانين — اختار الزيارة تكون في أنهي عنوان، ' +
+        'وبعدين اضغط «موافق» يتضاف للرحلة، أو «إلغاء» يرجعك للرحلة من غير ما يتضاف.</div>' +
+        '<div class="addrpick">' +
+          '<label class="addrcard">' +
+            '<input type="radio" name="adOne" value="main"' + (cur === 'main' ? ' checked' : '') + ' />' +
+            '<span class="adrt"><b>العنوان الأساسي</b>' +
+              '<span class="adrx">' + esc(r.address || '—') + '</span></span>' +
+          '</label>' +
+          '<label class="addrcard">' +
+            '<input type="radio" name="adOne" value="alt"' + (cur === 'alt' ? ' checked' : '') + ' />' +
+            '<span class="adrt"><b>' + esc(r.alt.label || 'العنوان البديل') + '</b>' +
+              '<span class="adrx">' + esc(r.alt.address || '') + '</span></span>' +
+          '</label>' +
+        '</div>';
+      openModal2('🏠 عنوان الزيارة — ' + r.name, body,
+        '<button class="btn primary" id="aok">موافق</button>' +
+        '<button class="btn ghost" id="acancel">إلغاء</button>');
+      $('aok').onclick = function () {
+        var sel = document.querySelector('#modal2Body input[name="adOne"]:checked');
+        addrOf[String(id)] = (sel && sel.value === 'alt') ? 'alt' : 'main';
         closeModal2();
-        if (then) then();
+        cb(true);
       };
-      $('alSkip').onclick = function () {
-        withAlt.forEach(function (r) { addrOf[String(r.id)] = 'main'; });
+      $('acancel').onclick = function () {
+        delete addrOf[String(id)];
         closeModal2();
-        if (then) then();
+        cb(false);
       };
     }
 
+    /* سلسلة: بيسأل كل طالب عنده عنوان بديل، واحد ورا التاني */
+    function askAddressQueue(ids, done) {
+      var queue = ids.filter(function (id) {
+        var r = recById(id);
+        if (!r || !r.alt || !(r.alt.address || r.alt.label)) return false;
+        return addrOf[String(id)] == null;
+      });
+      var approved = [], declined = [];
+      (function next() {
+        if (!queue.length) { if (done) done(approved, declined); return; }
+        var id = queue.shift();
+        askOneAddress(id, function (ok) {
+          if (ok) approved.push(id); else declined.push(id);
+          next();
+        });
+      })();
+    }
+
+    /* توزيع الطلبة: اللي عنده عنوانين بنسأله، والباقي بيتضاف على طول */
+    function commitMembers(ids, after) {
+      var plain = [], needAsk = [];
+      ids.forEach(function (id) {
+        var r = recById(id);
+        var hasAlt = !!(r && r.alt && (r.alt.address || r.alt.label));
+        if (hasAlt && addrOf[String(id)] == null) needAsk.push(id);
+        else plain.push(id);
+      });
+      plain.forEach(function (id) { if (journey.indexOf(id) < 0) journey.push(id); });
+      var added = plain.length;
+      askAddressQueue(needAsk, function (approved, declined) {
+        approved.forEach(function (id) { if (journey.indexOf(id) < 0) { journey.push(id); added++; } });
+        after(added, declined);
+      });
+    }
+
     $('t2add').onclick = function () {
-      var n = 0, added = [];
+      var ids = [];
       Object.keys(picked).forEach(function (k) {
         var id = Number(k);
-        if (picked[k] && journey.indexOf(id) < 0) { journey.push(id); added.push(id); n++; }
+        if (picked[k] && journey.indexOf(id) < 0) ids.push(id);
       });
       picked = {};
-      if (!n) alert('لم يتم تحديد أي طالب — اضغط على اسم الطالب أولًا.');
-      askAddresses(added, function () {
-        if (n && mode !== 'manual') applyMode(mode); else refresh();
-        if (n) showBanner('➕ تمت إضافة ' + digit(n) + ' إلى الرحلة');
-      }, { onlyUndecided: true });
+      if (!ids.length) { alert('لم يتم تحديد أي طالب — اضغط على اسم الطالب أولًا.'); return; }
+      commitMembers(ids, function (added, declined) {
+        if (added && mode !== 'manual') applyMode(mode); else refresh();
+        if (added) {
+          showBanner('➕ تمت إضافة ' + digit(added) + ' إلى الرحلة' +
+            (declined.length ? ' · اتلغى ' + digit(declined.length) : ''));
+        } else {
+          showBanner('↩ مفيش طالب اتضاف — كل الاختيارات اتلغت');
+        }
+      });
     };
     $('t2addAll').onclick = function () {
-      var list = pool(), n = 0, added = [];
-      list.forEach(function (r) { if (journey.indexOf(r.id) < 0) { journey.push(r.id); added.push(r.id); n++; } });
+      var ids = pool().map(function (r) { return r.id; })
+        .filter(function (id) { return journey.indexOf(id) < 0; });
       picked = {};
-      askAddresses(added, function () {
-        if (n && mode !== 'manual') applyMode(mode); else refresh();
-        if (n) showBanner('➕ تمت إضافة ' + digit(n) + ' إلى الرحلة');
-      }, { onlyUndecided: true });
+      if (!ids.length) { alert('مفيش طلبة جديدة تضيفها.'); return; }
+      commitMembers(ids, function (added, declined) {
+        if (added && mode !== 'manual') applyMode(mode); else refresh();
+        if (added) {
+          showBanner('➕ تمت إضافة ' + digit(added) + ' إلى الرحلة' +
+            (declined.length ? ' · اتلغى ' + digit(declined.length) : ''));
+        } else {
+          showBanner('↩ مفيش طالب اتضاف — كل الاختيارات اتلغت');
+        }
+      });
     };
     $('t2clear').onclick = function () {
       journey = []; picked = {};

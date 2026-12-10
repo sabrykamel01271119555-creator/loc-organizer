@@ -269,7 +269,16 @@
     box-shadow:0 20px 60px rgba(0,0,0,.3);
   }
   .sheet h2{margin:0; padding:14px 18px; font-size:15.5px; border-bottom:1px solid var(--line)}
-  #modal2{z-index:60}
+  /* نافذة سؤال العنوان لازم تطلع فوق نافذة الرحلة (#modal = 3000) */
+  #modal2{z-index:3300}
+  #modal2 .sheet{box-shadow:0 24px 70px rgba(4,12,28,.55)}
+  .addrpick{display:flex; flex-direction:column; gap:8px; margin:4px 0 2px}
+  .addrcard{display:flex; gap:9px; align-items:flex-start; border:1px solid var(--line);
+    border-radius:10px; padding:9px 11px; cursor:pointer; background:#fff}
+  .addrcard:hover{border-color:#9db8e6; background:#f7faff}
+  .addrcard input{margin-top:2px}
+  .addrcard .adrt{display:flex; flex-direction:column; gap:2px; font-size:12.5px; color:#12294f}
+  .addrcard .adrx{font-size:11.5px; color:#5f6b80}
   #modal2 .sheet{width:min(560px,96vw)}
   .jlist{display:flex; flex-direction:column; gap:8px}
   .jcard{border:1px solid var(--line); border-radius:10px; padding:9px 11px; background:#fff}
@@ -1190,10 +1199,10 @@
 </div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script src="config.js?v=67"></script>
-<script src="data.js?v=67"></script>
-<script src="auth.js?v=67"></script>
-<script src="app.js?v=67"></script>
+<script src="config.js?v=68"></script>
+<script src="data.js?v=68"></script>
+<script src="auth.js?v=68"></script>
+<script src="app.js?v=68"></script>
 <script>
 /* لو صفحة HTML قديمة محفوظة في الكاش: نعيد التحميل مرة واحدة بعنوان جديد */
 setTimeout(function () {
