@@ -2204,6 +2204,29 @@
     for (var i = 0; i < state.records.length; i++) if (state.records[i].id === id) return state.records[i];
     return null;
   }
+
+  /* خريطة اختيار العنوان لكل طالب: { "<id>": "alt" } — من نص أو كائن */
+  function parseAddrMap(v) {
+    try {
+      if (typeof v === 'string' && v) return JSON.parse(v) || {};
+      if (v && typeof v === 'object') return v;
+    } catch (e) {}
+    return {};
+  }
+  /* نقطة الطالب الفعلية: العنوان البديل لو مختار وعنده إحداثيات، وإلا الأساسي */
+  function effPoint(r, am) {
+    if (!r) return null;
+    var useAlt = am && am[String(r.id)] === 'alt' &&
+      r.alt && r.alt.lat != null && r.alt.lng != null &&
+      !isNaN(Number(r.alt.lat)) && !isNaN(Number(r.alt.lng));
+    if (!useAlt) return r;
+    var c = {};
+    Object.keys(r).forEach(function (k) { c[k] = r[k]; });
+    c.lat = Number(r.alt.lat);
+    c.lng = Number(r.alt.lng);
+    c.__alt = true;
+    return c;
+  }
   function saveHint() {
     return STORE.server ? '💾 محفوظ في locations.json' : '💾 محفوظ في المتصفح (نفّذ start.bat للحفظ في الملف)';
   }
@@ -3960,6 +3983,8 @@
     if (!j) { alert('الرحلة مش موجودة — احفظها الأول.'); return; }
     var order = (j.ids || []).slice();
     if (!order.length) { alert('الرحلة مافهاش طلبة.'); return; }
+    var amLive = parseAddrMap(j.addr);
+    var liveRec = function (id) { return effPoint(recordById(id), amLive); };
     var done = TRIP.get(name);
     var skipped = [];
     var live = null, layerG = null, me = null, watchId = null;
@@ -4060,7 +4085,7 @@
       if (!live || !layerG) return;
       var p = pending();
       var from = myPos || CHURCH;
-      var pts = [from].concat(p.map(function (id) { return recordById(id); }).filter(Boolean));
+      var pts = [from].concat(p.map(liveRec).filter(Boolean));
       layerG.clearLayers();
       if (pts.length > 1) {
         L.polyline(pts.map(function (x) { return [x.lat, x.lng]; }),
@@ -4079,7 +4104,7 @@
         }
       });
       done.forEach(function (id) {
-        var r = recordById(id);
+        var r = liveRec(id);
         if (!r) return;
         L.marker([r.lat, r.lng], { icon: L.divIcon({
           html: '<div class="pinOk">✓</div>', className: 'pinWrap', iconSize: [22, 22], iconAnchor: [11, 11] })
@@ -4091,7 +4116,7 @@
       } catch (e) {}
 
       /* الحالة والنص */
-      var nx = p.length ? recordById(p[0]) : null;
+      var nx = p.length ? liveRec(p[0]) : null;
       $('liveProg').textContent = 'اتزار ' + digit(done.length) + ' من ' + digit(order.length);
       if (nx) {
         var d = dist(from, nx);
@@ -5139,7 +5164,10 @@
     var j = JOURNEYS.get(name);
     if (!j) return;
     var ids = (j.ids || []).slice();
-    var pts = [CHURCH].concat(ids.map(recordById).filter(Boolean));
+    var amJ = parseAddrMap(j.addr);
+    var pts = [CHURCH].concat(ids.map(function (id) {
+      return effPoint(recordById(id), amJ);
+    }).filter(Boolean));
     var total = 0;
     for (var i = 1; i < pts.length; i++) total += haversine(pts[i - 1], pts[i]);
     var progIds = TRIP.get(name);
@@ -5455,7 +5483,10 @@
     var j = JOURNEYS.get(name);
     if (!j) return;
     var ids = (j.ids || []).slice();
-    var pts = [CHURCH].concat(ids.map(recordById).filter(Boolean));
+    var amJ = parseAddrMap(j.addr);
+    var pts = [CHURCH].concat(ids.map(function (id) {
+      return effPoint(recordById(id), amJ);
+    }).filter(Boolean));
     var total = 0;
     for (var i = 1; i < pts.length; i++) total += haversine(pts[i - 1], pts[i]);
     var rowsHtml = ids.map(function (id, i) {
@@ -7334,7 +7365,10 @@
       if (!mini || !miniLayer) return;
       miniLayer.clearLayers();
       var pts = [CHURCH];
-      journey.forEach(function (id) { var r = recById(id); if (r) pts.push(r); });
+      journey.forEach(function (id) {
+        var r = effPoint(recById(id), addrOf);   /* يحترم العنوان البديل المختار */
+        if (r) pts.push(r);
+      });
       var line = pts.map(function (p) { return [p.lat, p.lng]; });
       if (line.length > 1) {
         L.polyline(line, { color: '#1f3864', weight: 3, opacity: 0.85, dashArray: '6 5' }).addTo(miniLayer);
@@ -7376,7 +7410,7 @@
       mode = m;
       if (m === 'near' || m === 'far') {
         journey.sort(function (a, b) {
-          var ra = recById(a), rb = recById(b);
+          var ra = effPoint(recById(a), addrOf), rb = effPoint(recById(b), addrOf);
           if (!ra || !rb) return 0;
           var da = haversine(CHURCH, ra), db = haversine(CHURCH, rb);
           return m === 'far' ? db - da : da - db;
@@ -7575,7 +7609,9 @@
         box.innerHTML = '<div class="hint">أضف طلبة أولًا لتوليد رابط الرحلة.</div>';
         return;
       }
-      var pts = [CHURCH].concat(journey.map(recById).filter(Boolean));
+      var pts = [CHURCH].concat(journey.map(function (id) {
+        return effPoint(recById(id), addrOf);
+      }).filter(Boolean));
       var legs = gmapsJourneyLegs(pts, 11);
       var total = 0;
       for (var i = 1; i < pts.length; i++) total += haversine(pts[i - 1], pts[i]);
@@ -8634,6 +8670,7 @@
       STORE: STORE, REVIEW: REVIEW, TOUR: TOUR, parseLatLng: parseLatLng,
       addStudentModal: addStudentModal, altAddrModal: altAddrModal,
       VPICK: VPICK, VISITORS: VISITORS, visitorPicker: visitorPicker, normVisitors: normVisitors,
+      effPoint: effPoint, parseAddrMap: parseAddrMap,
       syncZonesToSheet: syncZonesToSheet,
       journeyHistoryModal: function () { journeyHistoryModal(); },
       historyJourneyModal: function (n) { historyJourneyModal(n); },
@@ -9553,7 +9590,16 @@
           var one = p1.value();
           t('visitor picker splits and rejoins with a dash',
             two === 'مينا - مارينا' && chips === 2 && one === 'مارينا', two + ' | ' + one);
-          t('visitor strings are normalised to a single dash format', (function () {
+          t('route uses the chosen alternative address', (function () {
+          var rec = { id: 9, lat: 30.1, lng: 31.3, alt: { lat: 30.2, lng: 31.4 } };
+          var alt = S.effPoint(rec, { '9': 'alt' });
+          var main = S.effPoint(rec, {});
+          var noCoord = S.effPoint({ id: 9, lat: 30.1, lng: 31.3, alt: { lat: null, lng: null } },
+            { '9': 'alt' });
+          return alt.lat === 30.2 && alt.lng === 31.4 && main.lat === 30.1 &&
+                 noCoord.lat === 30.1 && S.parseAddrMap('{"9":"alt"}')['9'] === 'alt';
+        })());
+        t('visitor strings are normalised to a single dash format', (function () {
           var a = S.normVisitors('مستر توتي - مستر مننا - مستر صبري');
           var b = S.normVisitors('مستر كريستين، مستر دولابي، مستر صبري');
           var c = S.normVisitors('مستر يوسف و مستر صبري');
