@@ -5261,7 +5261,7 @@
     });
   }
 
-  /* تفاصيل رحلة تمّت: مين اتزار وفين */
+  /* تفاصيل رحلة تمّت: كل حاجة — الملاحظات، ترتيب الزيارة، والمسار على الخريطة */
   function historyJourneyModal(name) {
     var j = JOURNEYS.get(name);
     if (!j) return;
@@ -5272,37 +5272,145 @@
       if (typeof am === 'string' && am) am = JSON.parse(am);
       if (am && typeof am === 'object') addrMap = am;
     } catch (e) {}
-    var rows = (j.ids || []).map(function (id) {
+    var ids = (j.ids || []).slice();
+    var day = dayOf(j.date);
+    var servants = String(j.servants || '');
+
+    /* كل طالب: العنوان المستخدم + زيارات اليوم + ملاحظاتها */
+    function infoOf(id) {
       var r = recordById(id);
-      if (!r) return '';
-      var done = visited.indexOf(Number(id)) >= 0;
-      var al = (addrMap[String(id)] === 'alt' && r.alt)
+      if (!r) return null;
+      var useAlt = (addrMap[String(id)] === 'alt' && r.alt && (r.alt.address || r.alt.label));
+      var addr = useAlt
         ? (String(r.alt.label || 'عنوان بديل') + (r.alt.address ? ' — ' + r.alt.address : ''))
         : r.address;
-      var visits = (visitsDoc()[id] || []).filter(function (v) {
-        return dayOf(v.at) === dayOf(j.date) && String(v.by || '') === String(j.servants || '');
+      var vlist = (visitsDoc()[id] || []).filter(function (v) {
+        return dayOf(v.at) === day && (!servants || String(v.by || '') === servants);
       });
-      return '<tr>' +
-        '<td class="cn">' + (done ? '✓' : '—') + '</td>' +
-        '<td class="cnm">' + esc(r.name) + '<span class="z">' + esc(r.zone) + '</span></td>' +
-        '<td>' + esc(al || '') + '</td>' +
-        '<td>' + (visits.length ? digit(visits.length) : '٠') + '</td>' +
-        '</tr>';
-    }).join('');
+      var note = '';
+      if (vlist.length) note = String(vlist[0].notes || '').trim();
+      if (!note) {
+        var all = (visitsDoc()[id] || []).filter(function (v) { return dayOf(v.at) === day; });
+        if (all.length) note = String(all[0].notes || '').trim();
+      }
+      /* وقت التسجيل لو متسجل (السيرفر بيحفظ addedAt/at كامل) */
+      var stamp = '';
+      if (vlist.length) {
+        var sv = String(vlist[0].addedAt || vlist[0].savedAt || '');
+        var m = sv.match(/T(\d{2}:\d{2})/);
+        if (m) stamp = m[1];
+      }
+      return { r: r, addr: addr, useAlt: useAlt, visits: vlist, note: note, stamp: stamp,
+        allVisits: (visitsDoc()[id] || []).length,
+        visited: visited.indexOf(Number(id)) >= 0 };
+    }
+    var rows = [];
+    ids.forEach(function (id) { var i = infoOf(id); if (i) rows.push(i); });
+
+    /* نقاط المسار: الكنيسة ثم الطلبة بترتيب الرحلة (بإحداثيات العنوان البديل لو مختار) */
+    var pts = [{ lat: CHURCH.lat, lng: CHURCH.lng, name: 'الكنيسة', kind: 'church' }];
+    rows.forEach(function (it, i) {
+      var lat = it.r.lat, lng = it.r.lng;
+      if (it.useAlt && it.r.alt && it.r.alt.lat != null && it.r.alt.lng != null) {
+        lat = Number(it.r.alt.lat); lng = Number(it.r.alt.lng);
+      }
+      if (lat == null || lng == null || isNaN(lat) || isNaN(lng)) return;
+      pts.push({ lat: lat, lng: lng, name: it.r.name, kind: 'stop', idx: i + 1, it: it });
+    });
+    var total = 0;
+    for (var k = 1; k < pts.length; k++) total += haversine(pts[k - 1], pts[k]);
+    var visitedCount = rows.filter(function (x) { return x.visited; }).length;
+
     var body =
-      '<div class="vhead"><b>🕘 ' + esc(name) + '</b>' +
-        '<span class="vsub">📅 ' + esc(fmtDMY(j.date)) + ' · 🧑‍🏫 ' +
-          (j.servants ? esc(j.servants) : '—') + '</span>' +
-        '<span class="vsub">👥 ' + digit(visited.length) + ' من ' + digit((j.ids || []).length) +
-          ' اتزاروا</span></div>' +
-      '<div class="cntblwrap"><table class="famtbl cntbl"><thead><tr>' +
-        '<th>✓</th><th>الطالب</th><th>عنوان الزيارة</th><th>زيارات</th>' +
-        '</tr></thead><tbody>' + rows + '</tbody></table></div>';
+      '<div class="hjhead">' +
+        '<div class="hjrow"><b>🕘 ' + esc(name) + '</b>' +
+          '<span class="hjchip">📅 ' + esc(fmtDMY(j.date)) + '</span>' +
+          (j.doneAt ? '<span class="hjchip">✓ اتسجلت ' + esc(fmtDMY(String(j.doneAt).slice(0, 10))) + '</span>' : '') +
+          '<span class="hjchip">🧑‍🏫 ' + (servants ? esc(servants) : '—') + '</span>' +
+          '<span class="hjchip' + (visitedCount === rows.length ? ' ok' : ' warn') + '">👥 ' +
+            digit(visitedCount) + ' من ' + digit(rows.length) + ' اتزاروا</span>' +
+          (pts.length > 1 ? '<span class="hjchip">📏 ' + fmtDist(Math.round(total)) + '</span>' : '') +
+          '<span class="hjchip">🧭 ' + digit(Math.max(pts.length - 1, 0)) + ' محطة</span>' +
+        '</div>' +
+        (j.note ? '<div class="hjnote">🗒️ ملاحظات الرحلة: ' + esc(j.note) + '</div>' : '') +
+      '</div>' +
+      '<div class="hjmap" id="hjMap"></div>' +
+      '<div class="hjlinks" id="hjLinks"></div>' +
+      '<h4 class="hjtl">ترتيب الزيارة والمسار</h4>' +
+      '<ol class="hjlist">' +
+        rows.map(function (it, i) {
+          var tel = it.r.phone ? '<a class="tel" href="' + telHref(it.r.phone) + '">' + esc(it.r.phone) + '</a>' : '';
+          return '<li' + (it.visited ? ' class="done"' : '') + '>' +
+            '<span class="hjno">' + digit(i + 1) + '</span>' +
+            '<div class="hjbody">' +
+              '<div class="hjline"><b>' + esc(it.r.name) + '</b>' +
+                (it.visited ? '<span class="hjok">✓ اتزار</span>' : '<span class="hjno2">— ماتزارش</span>') +
+                (it.stamp ? '<span class="hjz">🕒 اتسجلت ' + esc(it.stamp) + '</span>' : '') +
+                '<span class="hjz">' + esc(it.r.zone) + '</span>' +
+                (it.allVisits ? '<span class="hjz">· ' + digit(it.allVisits) + ' زيارة إجمالًا</span>' : '') +
+                tel + '</div>' +
+              '<div class="hjaddr">' + (it.useAlt ? '🏠 ' : '📍 ') + esc(it.addr || '—') + '</div>' +
+              (it.note ? '<div class="hjvnote">📝 ' + esc(it.note) + '</div>' : '') +
+            '</div></li>';
+        }).join('') +
+      '</ol>' +
+      (rows.length ? '' : '<div class="hint">مفيش طلبة مسجلين في الرحلة دي.</div>');
+
     openModal('تفاصيل رحلة تمّت', body,
+      '<button class="btn" id="hjCopy">📋 نسخ التفاصيل</button>' +
       '<button class="btn" id="hjBack">↩ رجوع للسجل</button>' +
       '<button class="btn ghost" id="hjClose">إغلاق</button>', { wide: true });
-    $('hjBack').onclick = function () { closeModal(); journeyHistoryModal(); };
-    $('hjClose').onclick = function () { closeModal(); journeysWindow(null); };
+
+    /* خريطة المسار */
+    var hjMap = null;
+    if (window.L && $('hjMap') && pts.length > 1) {
+      try {
+        hjMap = L.map('hjMap', { zoomControl: true, scrollWheelZoom: false,
+          attributionControl: false }).setView([pts[0].lat, pts[0].lng], 15);
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 }).addTo(hjMap);
+        var line = pts.map(function (p) { return [p.lat, p.lng]; });
+        L.polyline(line, { color: '#1f3864', weight: 4, opacity: 0.85, dashArray: '7 6' }).addTo(hjMap);
+        var layer = L.layerGroup().addTo(hjMap);
+        pts.forEach(function (p) {
+          var html = p.kind === 'church'
+            ? '<div class="pinC" title="الكنيسة">⛪</div>'
+            : '<div class="pinN">' + digit(p.idx) + '</div>';
+          L.marker([p.lat, p.lng], {
+            icon: L.divIcon({ html: html, className: 'pinWrap', iconSize: [26, 26], iconAnchor: [13, 13] })
+          }).addTo(layer).bindTooltip(p.kind === 'church' ? '⛪ الكنيسة' : (digit(p.idx) + ' — ' + p.name));
+        });
+        hjMap.fitBounds(L.latLngBounds(line), { padding: [26, 26] });
+        setTimeout(function () { if (hjMap) hjMap.invalidateSize(); }, 220);
+      } catch (e) { hjMap = null; }
+    }
+
+    /* رابط خرائط جوجل لنفس المسار */
+    if ($('hjLinks')) {
+      var stops = pts.filter(function (p) { return p.kind === 'stop'; });
+      if (stops.length) {
+        $('hjLinks').innerHTML =
+          '<a class="btn sm go" target="_blank" rel="noopener" href="' +
+            esc(ROUTE.link(CHURCH, stops)) + '">🔗 نفس المسار على خرائط Google</a>';
+      }
+    }
+
+    function closeAll() { try { if (hjMap) hjMap.remove(); } catch (e) {} closeModal(); }
+
+    $('hjCopy').onclick = function () {
+      var out = ['رحلة ' + name, 'التاريخ: ' + fmtDMY(j.date),
+        'الخدام: ' + (servants || '—')];
+      if (j.note) out.push('ملاحظات الرحلة: ' + j.note);
+      out.push('الطلبة (' + visitedCount + ' من ' + rows.length + '):');
+      rows.forEach(function (it, i) {
+        out.push((i + 1) + ') ' + it.r.name + ' — ' + (it.visited ? 'اتزار' : 'ماتزارش') +
+          ' — ' + (it.addr || '') + (it.note ? ' — ملاحظة: ' + it.note : ''));
+      });
+      copyText(out.join('\n')).then(function (ok) {
+        showBanner(ok ? '📋 اتنسخت تفاصيل الرحلة' : '⚠️ النسخ مش متاح في المتصفح ده');
+      });
+    };
+    $('hjBack').onclick = function () { closeAll(); journeyHistoryModal(); };
+    $('hjClose').onclick = function () { closeAll(); journeysWindow(null); };
   }
 
   /* طلبة رحلة محفوظة: قائمة مرقّمة بنفس ترتيب السير لتأكيد مين في الرحلة دي */
