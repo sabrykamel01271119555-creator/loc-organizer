@@ -1419,10 +1419,10 @@
       if (this.map) { this.map.invalidateSize(); return this.map; }
       this.map = L.map(el, { zoomControl: false, zoomSnap: 0.5 }).setView([30.1195, 31.3115], 15);
       L.control.zoom({ position: 'bottomright' }).addTo(this.map);
-      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        maxZoom: 19,
-        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-      }).addTo(this.map);
+      addTiles(this.map);
+      L.control.attribution({ position: 'bottomleft', prefix: false })
+        .addAttribution('&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>')
+        .addTo(this.map);
       this.map.on('click', function (e) { handleMapClick(e.latlng.lat, e.latlng.lng); });
       var self = this;
       this.map.on('zoomend', function () {
@@ -2206,6 +2206,58 @@
   }
 
   /* خريطة اختيار العنوان لكل طالب: { "<id>": "alt" } — من نص أو كائن */
+  /* ============ طبقات الخريطة: مصدر أساسي وبدائل ============
+     لو OpenStreetMap رفض الصور (429/شبكة)، بنحوّل تلقائيًا لمصدر تاني
+     بدل ما الخريطة تفضل رمادي فاضي. */
+  var TILE_SETS = [
+    'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
+    'https://tile.openstreetmap.de/{z}/{x}/{y}.png',
+    'https://a.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png'
+  ];
+  function addTiles(map) {
+    if (!map || !window.L) return null;
+    var idx = 0, layer = null, bad = 0, switched = 0;
+    function mount() {
+      if (idx >= TILE_SETS.length) return;
+      var url = TILE_SETS[idx++];
+      layer = L.tileLayer(url, { maxZoom: 19, crossOrigin: true });
+      bad = 0;
+      layer.on('tileerror', function () {
+        bad++;
+        if (bad >= 3 && switched < TILE_SETS.length) {   /* المصدر مش شغال → بديل */
+          switched++;
+          try { map.removeLayer(layer); } catch (e) {}
+          setTimeout(mount, 80);
+        }
+      });
+      layer.addTo(map);
+    }
+    mount();
+    /* لو مفيش أي صورة وصلت بعد ٦ ثواني: رسالة واضحة بدل مستطيل رمادي صامت */
+    setTimeout(function () {
+      try {
+        var box = map.getContainer();
+        if (!box || box.querySelector('.mapfail')) return;
+        var imgs = box.querySelectorAll('img.leaflet-tile');
+        var ok = 0;
+        for (var i = 0; i < imgs.length; i++) if (imgs[i].complete && imgs[i].naturalWidth > 0) ok++;
+        if (ok) return;
+        var d = document.createElement('div');
+        d.className = 'mapfail';
+        d.textContent = 'الخريطة مش بتحمّل — راجع الإنترنت أو جرّب تحديث الصفحة';
+        box.appendChild(d);
+      } catch (e) {}
+    }, 6000);
+    return layer;
+  }
+  /* الخرائط اللي بتتفتح جوه نوافذ: الحجم بيتحدد بعد الرسم، فبنعيد الحساب كذا مرة */
+  function keepMapSized(map) {
+    if (!map) return;
+    [80, 300, 800, 1600].forEach(function (ms) {
+      setTimeout(function () { try { map.invalidateSize(); } catch (e) {} }, ms);
+    });
+  }
+
   function parseAddrMap(v) {
     try {
       if (typeof v === 'string' && v) return JSON.parse(v) || {};
@@ -4057,7 +4109,8 @@
     function ensureLive() {
       if (live || !window.L) return;
       live = L.map('liveMap', { zoomControl: false, attributionControl: false }).setView([CHURCH.lat, CHURCH.lng], 14);
-      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 }).addTo(live);
+      addTiles(live);
+      keepMapSized(live);
       layerG = L.layerGroup().addTo(live);
       setTimeout(function () { if (live) live.invalidateSize(); }, 150);
     }
@@ -5432,7 +5485,7 @@
       try {
         hjMap = L.map('hjMap', { zoomControl: true, scrollWheelZoom: false,
           attributionControl: false }).setView([pts[0].lat, pts[0].lng], 15);
-        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 }).addTo(hjMap);
+        addTiles(hjMap);
         var line = pts.map(function (p) { return [p.lat, p.lng]; });
         L.polyline(line, { color: '#1f3864', weight: 4, opacity: 0.85, dashArray: '7 6' }).addTo(hjMap);
         var layer = L.layerGroup().addTo(hjMap);
@@ -5445,7 +5498,7 @@
           }).addTo(layer).bindTooltip(p.kind === 'church' ? '⛪ الكنيسة' : (digit(p.idx) + ' — ' + p.name));
         });
         hjMap.fitBounds(L.latLngBounds(line), { padding: [26, 26] });
-        setTimeout(function () { if (hjMap) hjMap.invalidateSize(); }, 220);
+        keepMapSized(hjMap);
       } catch (e) { hjMap = null; }
     }
 
@@ -7353,7 +7406,7 @@
       try {
         mini = L.map('t2map', { zoomControl: false, attributionControl: false,
           scrollWheelZoom: false, dragging: true }).setView([CHURCH.lat, CHURCH.lng], 14);
-        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 }).addTo(mini);
+        addTiles(mini);
         miniLayer = L.layerGroup().addTo(mini);
         setTimeout(function () { if (mini) mini.invalidateSize(); }, 150);
       } catch (e) { mini = null; }
