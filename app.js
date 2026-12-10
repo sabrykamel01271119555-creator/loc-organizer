@@ -8092,12 +8092,10 @@
         '<label class="fld wide"><span>العنوان</span>' +
           '<input id="alAddress" type="text" placeholder="الشارع / العمارة / الدور" value="' +
             esc(a.address || '') + '"></label>' +
-        '<label class="fld"><span>خط العرض (اختياري)</span>' +
-          '<input id="alLat" type="text" inputmode="decimal" dir="ltr" value="' +
-            (a.lat != null ? a.lat : '') + '"></label>' +
-        '<label class="fld"><span>خط الطول (اختياري)</span>' +
-          '<input id="alLng" type="text" inputmode="decimal" dir="ltr" value="' +
-            (a.lng != null ? a.lng : '') + '"></label>' +
+        '<label class="fld wide"><span>الإحداثيات (اختياري) — الصق الاتنين مع بعض</span>' +
+          '<textarea id="alCoord" rows="2" dir="ltr" placeholder="30.12163846937753, 31.313256958747246&#10;https://maps.google.com/?q=30.12,31.31"></textarea>' +
+          '<div class="hint" id="alCoordPrev">الصق <b>خط العرض, خط الطول</b> زي ما هما — أو لينك من خرائط جوجل. ' +
+            'لو فاضي، الملاحة والمسار هيستخدموا العنوان الأساسي.</div></label>' +
       '</div>' +
       '<div class="asmsg" id="alMsg"></div>';
     var foot = '<button class="btn primary" id="alSave">💾 حفظ العنوان البديل</button>' +
@@ -8111,18 +8109,45 @@
       el.className = 'asmsg' + (bad ? ' bad' : ' ok');
       el.textContent = t || '';
     }
+    /* خانة الإحداثيات: بتقبل «lat, lng» مع بعض أو لينك خرائط جوجل */
+    var coordIn = $('alCoord');
+    var coordPrev = $('alCoordPrev');
+    if (coordIn && a.lat != null && a.lng != null) coordIn.value = a.lat + ', ' + a.lng;
+    function coordPreview() {
+      if (!coordPrev || !coordIn) return;
+      var raw = String(coordIn.value || '').trim();
+      if (!raw) {
+        coordPrev.innerHTML = 'الصق <b>خط العرض, خط الطول</b> زي ما هما — أو لينك من خرائط جوجل.';
+        coordPrev.style.color = '#5f6b80';
+        return;
+      }
+      var p = parseLatLng(raw);
+      if (p) {
+        coordPrev.innerHTML = '✓ هيتحفظ: <b dir="ltr">' + p.lat.toFixed(6) + ', ' + p.lng.toFixed(6) + '</b>';
+        coordPrev.style.color = '#12805c';
+      } else {
+        coordPrev.innerHTML = '⚠️ مش قادر أقرا الإحداثيات — الصقها بالشكل <b>30.121, 31.313</b> أو لينك من الخرائط.';
+        coordPrev.style.color = '#c92a2a';
+      }
+    }
+    if (coordIn) {
+      coordIn.addEventListener('input', coordPreview);
+      coordIn.addEventListener('paste', function () { setTimeout(coordPreview, 30); });
+    }
+    coordPreview();
     function payload() {
+      var raw = String((coordIn || {}).value || '').trim();
+      var p = raw ? parseLatLng(raw) : null;
       return { id: Number(id),
         label: String(($('alLabel') || {}).value || '').trim(),
         address: String(($('alAddress') || {}).value || '').trim(),
         zone: String(($('alZone') || {}).value || ''),
-        lat: String(($('alLat') || {}).value || '').trim(),
-        lng: String(($('alLng') || {}).value || '').trim() };
+        lat: p ? String(p.lat) : '',
+        lng: p ? String(p.lng) : '',
+        badCoord: !!raw && !p };
     }
     function validate(v) {
-      if (v.lat && (isNaN(Number(v.lat)) || Math.abs(Number(v.lat)) > 90)) return 'خط العرض غلط';
-      if (v.lng && (isNaN(Number(v.lng)) || Math.abs(Number(v.lng)) > 180)) return 'خط الطول غلط';
-      if ((v.lat && !v.lng) || (!v.lat && v.lng)) return 'اكتب خط العرض وخط الطول مع بعض';
+      if (v.badCoord) return 'الإحداثيات مش مفهومة — الصقها بالشكل: خط العرض, خط الطول';
       if (!v.label && !v.address) return 'اكتب اسم المكان أو العنوان';
       return '';
     }
@@ -8170,7 +8195,8 @@
     }
     $('alSave').onclick = submit;
     $('alClear').onclick = function () {
-      ['alLabel', 'alAddress', 'alLat', 'alLng'].forEach(function (k) { var el = $(k); if (el) el.value = ''; });
+      ['alLabel', 'alAddress', 'alCoord'].forEach(function (k) { var el = $(k); if (el) el.value = ''; });
+      coordPreview();
       submit();
     };
     $('alCancel').onclick = closeModal;
