@@ -420,6 +420,11 @@
   .lnLive{background:#e8f7ee; border:1px solid #cbe8d3; border-radius:999px; padding:0 7px; font-size:10.5px}
   .lnNo{color:#a05200; font-weight:400}
   .lmap{height:300px; border:1px solid var(--line); border-radius:12px; overflow:hidden; background:#dfe6ef}
+  /* على الكمبيوتر: نافذة الملاحة خريطتها كبيرة زي شاشة المسار الكبيرة */
+  @media (min-width:821px){
+    .sheet.livewin .lmap{height:min(58vh, 520px)}
+    .sheet.livewin .body{max-height:82vh; overflow:auto}
+  }
   /* لافتة لفّ الموبايل بالعرض */
   .lrotate{display:none; gap:8px; align-items:center; justify-content:center; flex-direction:column;
     text-align:center; padding:14px 12px; margin-bottom:8px; border-radius:12px;
@@ -1222,10 +1227,10 @@
 </div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script src="config.js?v=71"></script>
-<script src="data.js?v=71"></script>
-<script src="auth.js?v=71"></script>
-<script src="app.js?v=71"></script>
+<script src="config.js?v=72"></script>
+<script src="data.js?v=72"></script>
+<script src="auth.js?v=72"></script>
+<script src="app.js?v=72"></script>
 <script>
 /* لو صفحة HTML قديمة محفوظة في الكاش: نعيد التحميل مرة واحدة بعنوان جديد */
 setTimeout(function () {
@@ -1236,7 +1241,10 @@ setTimeout(function () {
       var k = 'locorg.heal.' + want;
       if (!sessionStorage.getItem(k)) {
         sessionStorage.setItem(k, '1');
-        location.replace(location.pathname + '?b=' + Date.now() + (location.hash || ''));
+        /* نحافظ على أي باراميتر موجود (مثل ?selftest=1) */
+        var q = location.search ? location.search.replace(/[?&]b=\d+/, '') : '';
+        if (q === '?') q = '';
+        location.replace(location.pathname + q + (q ? '&' : '?') + 'b=' + Date.now() + (location.hash || ''));
       }
     }
   } catch (e) {}

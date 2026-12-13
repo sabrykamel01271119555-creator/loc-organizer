@@ -240,7 +240,7 @@
   /*      كل تعديل (إحداثيات / اعتماد / ملاحظة) بيتسجل هنا، وبيتحفظ في     */
   /*      المتصفح دايمًا + في الملف locations.json لما التطبيق يعمل على    */
   /*      السيرفر المحلي (node serve.js).                                  */
-  window.LOCORG_BUILD = '2026-12-13.1';
+  window.LOCORG_BUILD = '2026-12-13.2';
 
   /* ------------------------------------------------------------------ */
   function nowISO() { return new Date().toISOString(); }
@@ -1426,7 +1426,8 @@
       this.map.on('click', function (e) { handleMapClick(e.latlng.lat, e.latlng.lng); });
       var self = this;
       this.map.on('zoomend', function () {
-        if (state.engine === self) self.render(state.shown);
+        /* وقت الرحلة منعيدش رسم دبابيس الصف كلها */
+        if (state.engine === self && !self._baseHidden) self.render(state.shown);
       });
       this.layer = L.layerGroup().addTo(this.map);
       return this.map;
@@ -1515,18 +1516,35 @@
     clearTour: function () {
       if (this.tourLayer) this.tourLayer.clearLayers();
       this.tourLayer = null;
+      /* نرجّع دبابيس كل الطلبة لما الرحلة تخلص */
+      if (this._baseHidden && this.layer && this.map &&
+          !this.map.hasLayer(this.layer)) {
+        this.map.addLayer(this.layer);
+      }
+      this._baseHidden = false;
     },
     drawTour: function (v) {
       if (!this.map) return;
       var self = this;
       this.init();
-      this.clearTour();
+      /* نخفي دبابيس كل الصف وقت الرحلة — تفضل بس محطات الرحلة */
+      if (this.layer && this.map.hasLayer(this.layer)) {
+        this.map.removeLayer(this.layer);
+        this._baseHidden = true;
+      }
+      if (this.tourLayer) this.tourLayer.clearLayers();
+      this.tourLayer = null;
       var layer = this.tourLayer = L.layerGroup().addTo(this.map);
       var path = (v.route && v.route.length > 1) ? v.route : v.points;
-      if (path.length > 1) {
+      if (v.route && v.route.length > 1) {
+        /* مسار مشي حقيقي: الوصلة الحالية بارزة والباقي باهت */
+        var legsT = splitAtStops(v.route, v.points);
+        if (legsT.length) paintWalkLegs(layer, legsT, { dim: '#9aa9c2' });
+        else L.polyline(path.map(function (p) { return [p.lat, p.lng]; }),
+          { color: '#12805c', weight: 5, opacity: 0.92 }).addTo(layer);
+      } else if (path.length > 1) {
         L.polyline(path.map(function (p) { return [p.lat, p.lng]; }),
-          { color: '#12805c', weight: v.route ? 5 : 4, opacity: v.route ? 0.92 : 0.7,
-            dashArray: v.route ? null : '7 7' }).addTo(layer);
+          { color: '#9aa9c2', weight: 3, opacity: 0.5, dashArray: '5 8' }).addTo(layer);
       }
       v.points.forEach(function (p, i) {
         var cur = i === v.cur;
@@ -1711,22 +1729,50 @@
     },
 
     /* ---- طبقة الرحلة ---- */
-    clearTour: function () {
+    clearTour: function (keepBaseHidden) {
       var self = this;
       if (this.tourObjects) this.tourObjects.forEach(function (o) { o.setMap(null); });
       this.tourObjects = [];
+      /* نرجّع دبابيس كل الطلبة لما الرحلة تخلص (مش وقت إعادة الرسم) */
+      if (!keepBaseHidden && this._baseHidden && this.map) {
+        this.render(state.shown);
+        this._baseHidden = false;
+      }
     },
     drawTour: function (v) {
       if (!this.map) return;
       var self = this;
-      this.clearTour();
+      this.clearTour(true);
+      /* نخفي دبابيس كل الصف وقت الرحلة — تفضل بس محطات الرحلة */
+      if (!this._baseHidden) { this.clear(); this._baseHidden = true; }
       var objs = this.tourObjects = [];
       var path = (v.route && v.route.length > 1) ? v.route : v.points;
-      if (path.length > 1) {
+      if (v.route && v.route.length > 1) {
+        /* مسار مشي حقيقي: الوصلة الحالية بارزة والباقي باهت */
+        var legsG = splitAtStops(v.route, v.points);
+        var base = legsG.length ? legsG : [v.route];
+        base.forEach(function (leg, i) {
+          if (!leg || leg.length < 2) return;
+          var ll = leg.map(function (p) { return { lat: p.lat, lng: p.lng }; });
+          var isFirst = (i === 0);
+          if (isFirst) {
+            objs.push(new google.maps.Polyline({
+              map: self.map, path: ll, strokeColor: '#ffffff', strokeOpacity: 0.95,
+              strokeWeight: 9, zIndex: 4
+            }));
+          }
+          objs.push(new google.maps.Polyline({
+            map: self.map, path: ll,
+            strokeColor: isFirst ? '#1a73e8' : '#aab6c9',
+            strokeOpacity: isFirst ? 1 : 0.45,
+            strokeWeight: isFirst ? 6 : 3,
+            zIndex: isFirst ? 6 : 5
+          }));
+        });
+      } else if (path.length > 1) {
         objs.push(new google.maps.Polyline({
           map: this.map, path: path.map(function (p) { return { lat: p.lat, lng: p.lng }; }),
-          strokeColor: '#12805c', strokeOpacity: v.route ? 0.92 : 0.7,
-          strokeWeight: v.route ? 5 : 4, zIndex: 5
+          strokeColor: '#aab6c9', strokeOpacity: 0.5, strokeWeight: 3, zIndex: 5
         }));
       }
       v.points.forEach(function (p, i) {
@@ -4091,18 +4137,27 @@
     if ($('bigClose')) $('bigClose').onclick = closeModal;
     if ($('bigGo')) $('bigGo').onclick = function () {
       closeModal();
-      if (typeof onStart === 'function') onStart();
+      if (typeof onStart === 'function') { onStart(); return; }
+      /* مفيش متابعة محددة: نبدأ الملاحة الحية على نفس الترتيب فورًا */
+      tourLiveModal(null, { ids: stops.map(function (x) { return x.id; }),
+        addr: null, date: todayISO(), label: 'رحلة (' + stops.length + ' زيارة)' });
     };
   }
 
-  function tourLiveModal(name) {
-    var j = JOURNEYS.get(name);
-    if (!j) { alert('الرحلة مش موجودة — احفظها الأول.'); return; }
-    var order = (j.ids || []).slice();
+  /* الملاحة الحية. تقدر تشتغل على رحلة محفوظة بالاسم، أو على ترتيب
+     مؤقت مش متحفظ (ov = { ids, addr, date, servants, key, label }). */
+  function tourLiveModal(name, ov) {
+    ov = ov || {};
+    var j = JOURNEYS.get(name) || {};
+    var order = (ov.ids && ov.ids.length ? ov.ids : (j.ids || [])).slice();
     if (!order.length) { alert('الرحلة مافهاش طلبة.'); return; }
-    var amLive = parseAddrMap(j.addr);
+    var tripKey = ov.key || name || '__live__';
+    var liveLabel = ov.label || j.name || name || 'رحلة';
+    if (!j.date) j.date = ov.date || todayISO();
+    if (ov.servants != null && !j.servants) j.servants = ov.servants;
+    var amLive = parseAddrMap(ov.addr || j.addr);
     var liveRec = function (id) { return effPoint(recordById(id), amLive); };
-    var done = TRIP.get(name);
+    var done = TRIP.get(tripKey);
     var skipped = [];
     var live = null, layerG = null, me = null, watchId = null;
     var myPos = null;   /* آخر موقع معروف */
@@ -4124,7 +4179,7 @@
         '</div>' +
       '</div>' +
       '<div class="livehead">' +
-        '<div class="livename">🧭 ' + esc(name) + ' · ' + esc(fmtDMY(j.date)) + '</div>' +
+        '<div class="livename">🧭 ' + esc(liveLabel) + ' · ' + esc(fmtDMY(j.date)) + '</div>' +
         '<div class="livesub">' + (j.servants ? ('🧑‍🏫 ' + esc(j.servants) + ' · ') : '') +
           '<span id="liveProg"></span></div>' +
       '</div>' +
@@ -4289,8 +4344,9 @@
       if (!p.length) return;
       var id = p[0];
       var r = recordById(id);
-      TRIP.mark(name, id);
-      done = TRIP.get(name);
+      TRIP.mark(tripKey, id);
+      done = TRIP.get(tripKey);
+      if (ov.onDone) { try { ov.onDone(id); } catch (e) {} }
       draw();
       showBanner('✅ اتسجلت زيارة ' + (r ? r.name : '') + ' — التالي: ' +
         ((pending()[0] && recordById(pending()[0]).name) || 'خلصت القائمة'));
@@ -4305,6 +4361,7 @@
       stopWatch();
       if (live) { try { live.remove(); } catch (e) {} live = null; }
       closeModal();
+      if (ov.onEnd) { try { ov.onEnd(); } catch (e) {} return; }
       journeysWindow(name);
     };
     setTimeout(function () { startWatch(); draw(); }, 200);
@@ -6806,11 +6863,16 @@
       var sig = [o.lat.toFixed(5), o.lng.toFixed(5)].join(',') + '>' +
                 stops.map(function (s) { return s.id; }).join(',');
       if (this.cache[sig]) return this.cache[sig];
-      /* الأدق: مسار جوجل (لو فيه مفتاح) — وبعهذا OpenStreetMap مشي (بدون مفتاح) */
-      var p = this.google(o, stops)
-        .catch(function (e1) { return self.osrm(o, stops).catch(function (e2) {
-          throw new Error(friendlyRouteError(e2) + ' | google: ' + (e1 && e1.message ? e1.message : '-'));
-        }); });
+      /* الأدق: مسار جوجل (لو فيه مفتاح) — وبعده OpenStreetMap مشي (بدون مفتاح).
+         أي خطأ من جوجل (حتى لو رمى استثناء فورًا) لازم يكمّل على OSRM. */
+      var p = Promise.resolve()
+        .then(function () { return self.google(o, stops); })
+        .catch(function (e1) {
+          return self.osrm(o, stops).catch(function (e2) {
+            throw new Error(friendlyRouteError(e2) + ' | google: ' +
+              (e1 && e1.message ? e1.message : '-'));
+          });
+        });
       p.catch(function () { delete self.cache[sig]; });
       this.cache[sig] = p;
       return p;
@@ -6819,7 +6881,58 @@
     google: function (o, stops) {
       var self = this;
       if (!this.key()) return Promise.reject(new Error('NOKEY'));
-      return this.ensureJs().then(function () { return self.jsRoute(o, stops); });
+      /* Google DirectionsService جوه مكتبة الخرائط نفسها — نحمّلها الأول */
+      return G_ENG.load(this.key()).then(function () {
+        if (!(window.google && google.maps && google.maps.DirectionsService)) {
+          throw new Error('NOT_FOUND');
+        }
+        return self.jsRoute(o, stops);
+      });
+    },
+
+    /* مسار مشي عبر Google DirectionsService ويعيد نفس شكل OSRM */
+    jsRoute: function (o, stops) {
+      return new Promise(function (resolve, reject) {
+        var svc = new google.maps.DirectionsService();
+        var last = stops[stops.length - 1];
+        var req = {
+          origin: { lat: o.lat, lng: o.lng },
+          destination: { lat: last.lat, lng: last.lng },
+          waypoints: stops.slice(0, -1).map(function (s) {
+            return { location: { lat: s.lat, lng: s.lng }, stopover: true };
+          }),
+          travelMode: google.maps.TravelMode.WALKING,
+          optimizeWaypoints: false
+        };
+        svc.route(req, function (res, status) {
+          if (status !== 'OK' || !res || !res.routes || !res.routes.length) {
+            reject(new Error(String(status || 'REQUEST_DENIED')));
+            return;
+          }
+          var route = res.routes[0];
+          var points = [];
+          (route.legs || []).forEach(function (leg) {
+            (leg.steps || []).forEach(function (st) {
+              var path = st.path || [];
+              for (var i = 0; i < path.length; i++) {
+                var pt = path[i];
+                var lat = (typeof pt.lat === 'function') ? pt.lat() : pt.lat;
+                var lng = (typeof pt.lng === 'function') ? pt.lng() : pt.lng;
+                var prev = points[points.length - 1];
+                if (prev && Math.abs(prev.lat - lat) < 1e-9 && Math.abs(prev.lng - lng) < 1e-9) continue;
+                points.push({ lat: lat, lng: lng });
+              }
+            });
+          });
+          var legs = (route.legs || []).map(function (l) {
+            return { dist: Math.round((l.distance && l.distance.value) || 0),
+                     dur: Math.round((l.duration && l.duration.value) || 0) };
+          });
+          var total = legs.reduce(function (a, l) { return a + l.dist; }, 0);
+          if (points.length < 2) { reject(new Error('ZERO_RESULTS')); return; }
+          resolve({ points: points, legs: legs, source: 'google', total: total });
+        });
+      });
     },
 
     /* OpenStreetMap foot routing (بدون مفتاح، CORS مفتوح) */
@@ -6830,7 +6943,15 @@
       }).join(';');
       var url = 'https://routing.openstreetmap.de/routed-foot/route/v1/foot/' + pts +
                 '?overview=full&geometries=geojson&steps=false';
-      return fetch(url, { mode: 'cors' }).then(function (r) {
+      if (typeof fetch !== 'function') return Promise.reject(new Error('OSRM_NET'));
+      /* مهلة: لو السيرفر ما ردّش، نرجع لخط مباشر بدل ما نستنى للأبد */
+      var ctl = (typeof AbortController === 'function') ? new AbortController() : null;
+      var timer = ctl ? setTimeout(function () { try { ctl.abort(); } catch (e) {} }, 12000) : null;
+      var opts = { mode: 'cors' };
+      if (ctl) opts.signal = ctl.signal;
+      var done = function () { if (timer) { clearTimeout(timer); timer = null; } };
+      return fetch(url, opts).then(function (r) {
+        done();
         if (!r.ok) throw new Error('OSRM ' + r.status);
         return r.json();
       }).then(function (j) {
@@ -6838,8 +6959,11 @@
         if (!res.points.length) throw new Error('OSRM_NO_ROUTE');
         return res;
       }).catch(function (e) {
+        done();
         var m = (e && e.message) || 'خطأ';
-        if (/Failed to fetch|NetworkError|OSRM 4|OSRM 5/.test(m)) throw new Error('OSRM_NET');
+        if (/AbortError|aborted|Failed to fetch|NetworkError|OSRM 4|OSRM 5/.test(m)) {
+          throw new Error('OSRM_NET');
+        }
         throw e;
       });
     },
@@ -8054,10 +8178,23 @@
         alert('الرحلة فارغة — أضف طالبًا واحدًا على الأقل من الجانب الأيسر.');
         return;
       }
-      /* شاشة كبيرة للمسار الأول قبل ما الرحلة تبدأ فعليًا */
+      /* شاشة كبيرة للمسار، والملاحة نفسها تبدأ جوه نفس النافذة الكبيرة */
       var stops = journey.map(function (id) { return effPoint(recById(id), addrOf); }).filter(Boolean);
       if (sheetEl) sheetEl.classList.remove('wide');
-      bigRouteModal(stops, function () { TOUR.beginWith(journey.slice()); });
+      bigRouteModal(stops, function () {
+        var ids = journey.slice();
+        var nm = String((($('jwName') || {}).value) || '').trim();
+        var dt = String((($('jwDate') || {}).value) || todayISO());
+        TOUR.beginWith(ids);
+        /* الملاحة تكمّل في نفس النافذة الكبيرة بدل الرجوع للخريطة الرئيسية */
+        tourLiveModal(nm || null, {
+          ids: ids, addr: addrMap(), date: dt, servants: '',
+          label: nm || 'رحلة المشي',
+          key: nm || ('__live_' + dt),
+          /* بعد الإنهاء: نرجع للخريطة الرئيسية والرحلة لسه مرسومة عليها */
+          onEnd: function () { /* الخريطة الرئيسية فيها الرحلة مرسومة بالفعل */ }
+        });
+      });
     };
     /* 📍 زر الخريطة الكبيرة من داخل نافذة الرحلة */
     if ($('t2bigmap')) {
@@ -9014,6 +9151,19 @@
           else { bad++; R.push('FAIL  ' + name + (info ? '  ->  ' + info : '')); }
         }
         var S = window.__locorg, st = S.state;
+        try { runSelftest(); } catch (e) {
+          R.push('FAIL  selftest crashed: ' + (e && e.message));
+          bad++;
+          paint();
+        }
+        function paint() {
+          var pre = document.getElementById('test');
+          if (!pre) { pre = document.createElement('pre'); pre.id = 'test'; document.body.appendChild(pre); }
+          pre.textContent = R.join(String.fromCharCode(10)) + String.fromCharCode(10,10) +
+            'TOTAL ok=' + ok + ' fail=' + bad;
+          document.title = 'TEST ok=' + ok + ' fail=' + bad;
+        }
+        function runSelftest() {
 
         /* الاختبارات تعمل على نسخة مؤقتة من المخزن، وبترجّع بياناتك بعدها */
         var storeSnap = {
@@ -9848,7 +9998,32 @@
           var one = p1.value();
           t('visitor picker splits and rejoins with a dash',
             two === 'مينا - مارينا' && chips === 2 && one === 'مارينا', two + ' | ' + one);
-          t('walk route splits into one leg per stop', (function () {
+          t('google failure still returns a promise (fallback path)', (function () {
+          /* لازم ROUTE.google ما يرميش استثناء متزامن — لازم يرجّع Promise */
+          var realKey = S.state.googleKey, out = null;
+          S.state.googleKey = 'FAKE_KEY_FOR_TEST';
+          try { out = S.ROUTE.google(S.CHURCH, [{ id: -1, lat: 30.13, lng: 31.32 }]); }
+          catch (e) { out = 'THREW:' + e.message; }
+          S.state.googleKey = realKey;
+          var isPromise = !!(out && typeof out.then === 'function');
+          if (isPromise) out.catch(function () {});
+          return isPromise;
+        })());
+        t('og google fallback never blocks the walking promise', (function () {
+          var realKey = S.state.googleKey, orig = S.ROUTE.osrm, seen = false;
+          S.state.googleKey = 'FAKE_KEY_FOR_TEST';
+          S.ROUTE.osrm = function () {
+            seen = true;
+            return Promise.resolve({ points: [{ lat: 1, lng: 1 }, { lat: 2, lng: 2 }],
+              legs: [{ dist: 100, dur: 80 }], source: 'osrm', total: 100 });
+          };
+          var p = S.ROUTE.walking(S.CHURCH, [{ id: -2, lat: 30.14, lng: 31.33 }]);
+          var isP = !!(p && typeof p.catch === 'function');
+          if (isP) p.catch(function () {});
+          S.ROUTE.osrm = orig; S.state.googleKey = realKey;
+          return isP;
+        })());
+        t('walk route splits into one leg per stop', (function () {
           var pts = [
             { lat: 0.000, lng: 0.000 }, { lat: 0.010, lng: 0.000 },
             { lat: 0.020, lng: 0.000 }, { lat: 0.021, lng: 0.000 },
@@ -9954,11 +10129,8 @@
           S.applyFilter();
         } catch (e) { R.push('WARN  restore failed: ' + e.message); }
 
-        var pre = document.createElement('pre');
-        pre.id = 'test';
-        pre.textContent = R.join(String.fromCharCode(10)) + String.fromCharCode(10,10) + 'TOTAL ok=' + ok + ' fail=' + bad;
-        document.body.appendChild(pre);
-        document.title = 'TEST ok=' + ok + ' fail=' + bad;
+        paint();
+        }
       }, 1500);
     }
 
