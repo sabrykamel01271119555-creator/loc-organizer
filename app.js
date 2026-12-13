@@ -240,7 +240,7 @@
   /*      كل تعديل (إحداثيات / اعتماد / ملاحظة) بيتسجل هنا، وبيتحفظ في     */
   /*      المتصفح دايمًا + في الملف locations.json لما التطبيق يعمل على    */
   /*      السيرفر المحلي (node serve.js).                                  */
-  window.LOCORG_BUILD = '2026-12-09.3';
+  window.LOCORG_BUILD = '2026-12-13.1';
 
   /* ------------------------------------------------------------------ */
   function nowISO() { return new Date().toISOString(); }
@@ -4030,6 +4030,71 @@
   };
 
   /* ================== الملاحة الحية (اسم الطالب التالي) ================== */
+  /* شاشة المسار الكبيرة: نفس مسار المشي بحجم واضح قبل بدء الرحلة */
+  function bigRouteModal(stops, onStart) {
+    if (!stops || !stops.length) { alert('الرحلة فارغة — أضف طالبًا واحدًا على الأقل.'); return; }
+    var pts = [CHURCH].concat(stops);
+    var body =
+      '<div class="bigmap" id="bigMap"></div>' +
+      '<div class="bigsum" id="bigSum"></div>' +
+      '<ol class="bigstops">' + stops.map(function (s, i) {
+        return '<li><span class="idx">' + digit(i + 1) + '</span>' +
+          '<span class="nm">' + esc(s.name || '') +
+          (s.zone ? ' <span style="color:#5f6b80;font-weight:400">· ' + esc(s.zone) + '</span>' : '') +
+          '</span></li>';
+      }).join('') + '</ol>';
+    openModal('🚶 مسار المشي — ' + digit(stops.length) + ' زيارة', body,
+      '<button class="btn primary" id="bigGo">🚶 ابدأ الملاحة</button>' +
+      '<button class="btn ghost" id="bigClose">رجوع</button>', { wide: true, live: true });
+
+    var bm = null, bl = null;
+    setTimeout(function () {
+      if (!window.L || !$('bigMap')) return;
+      try {
+        bm = L.map('bigMap', { zoomControl: true, attributionControl: false })
+          .setView([CHURCH.lat, CHURCH.lng], 15);
+        addTiles(bm); keepMapSized(bm);
+        bl = L.layerGroup().addTo(bm);
+      } catch (e) { return; }
+      var line = pts.map(function (p) { return [p.lat, p.lng]; });
+      function paint(legs) {
+        if (!bl) return;
+        bl.clearLayers();
+        if (legs && legs.length) paintWalkLegs(bl, legs);
+        else L.polyline(line, { color: '#8fa3c2', weight: 3, opacity: .55, dashArray: '5 8' }).addTo(bl);
+        pts.forEach(function (p, i) {
+          var html = i === 0 ? '<div class="pinC" title="الكنيسة">⛪</div>'
+                             : '<div class="pinN">' + digit(i) + '</div>';
+          L.marker([p.lat, p.lng], {
+            icon: L.divIcon({ html: html, className: 'pinWrap', iconSize: [26, 26], iconAnchor: [13, 13] })
+          }).addTo(bl).bindTooltip(i === 0 ? 'الكنيسة — بداية الرحلة' : (p.name || ''));
+        });
+        if (bm) bm.fitBounds(L.latLngBounds(line), { padding: [28, 28] });
+      }
+      paint(null);
+      ROUTE.walking(CHURCH, stops).then(function (res) {
+        if (!res || !res.points || res.points.length < 2) return;
+        paint(splitAtStops(res.points, stops));
+        var total = res.total || res.legs.reduce(function (a, l) { return a + (l.dist || 0); }, 0);
+        var dur = res.legs.reduce(function (a, l) { return a + (l.dur || 0); }, 0);
+        var sum = $('bigSum');
+        if (sum) sum.innerHTML = '<span>📏 ' + fmtDist(Math.round(total)) + '</span>' +
+          '<span>⏱ ' + (dur ? fmtSecs(dur) : fmtMins(Math.round(total))) + ' مشي</span>' +
+          '<span>🧭 ' + digit(pts.length) + ' نقطة</span>' +
+          '<span class="ok">مسار مشي حقيقي</span>';
+      }).catch(function () {
+        var sum = $('bigSum');
+        if (sum) sum.innerHTML = '<span>📏 مسافة مباشرة</span><span class="no">مسار المشي مش متاح — اتصال بالإنترنت مطلوب</span>';
+      });
+    }, 60);
+
+    if ($('bigClose')) $('bigClose').onclick = closeModal;
+    if ($('bigGo')) $('bigGo').onclick = function () {
+      closeModal();
+      if (typeof onStart === 'function') onStart();
+    };
+  }
+
   function tourLiveModal(name) {
     var j = JOURNEYS.get(name);
     if (!j) { alert('الرحلة مش موجودة — احفظها الأول.'); return; }
@@ -4133,6 +4198,8 @@
       watchId = null;
     }
 
+    var lvRoute = null, lvSig = '', lvBusy = false;
+
     function draw() {
       ensureLive();
       if (!live || !layerG) return;
@@ -4140,9 +4207,32 @@
       var from = myPos || CHURCH;
       var pts = [from].concat(p.map(liveRec).filter(Boolean));
       layerG.clearLayers();
-      if (pts.length > 1) {
+
+      var lvKey = pts.map(function (x) {
+        return (x.id == null ? 'me' : x.id) + ':' + x.lat.toFixed(5) + ',' + x.lng.toFixed(5);
+      }).join('|');
+      var haveRoute = (lvRoute && lvSig === lvKey && lvRoute.points && lvRoute.points.length > 1);
+
+      if (haveRoute) {
+        var lvLegs = splitAtStops(lvRoute.points, pts.slice(1));
+        if (lvLegs.length) paintWalkLegs(layerG, lvLegs, { dim: '#9aa9c2' });
+        else L.polyline(pts.map(function (x) { return [x.lat, x.lng]; }),
+          { color: '#9aa9c2', weight: 3, opacity: .55, dashArray: '5 8' }).addTo(layerG);
+      } else if (pts.length > 1) {
         L.polyline(pts.map(function (x) { return [x.lat, x.lng]; }),
-          { color: '#1f3864', weight: 4, opacity: .85, dashArray: '7 6' }).addTo(layerG);
+          { color: '#9aa9c2', weight: 3, opacity: .55, dashArray: '5 8' }).addTo(layerG);
+        if (!lvBusy) {
+          lvBusy = true;
+          var stops = pts.slice(1).map(function (x) {
+            return { id: x.id, lat: x.lat, lng: x.lng, name: x.name };
+          });
+          ROUTE.walking(from, stops).then(function (res) {
+            lvBusy = false;
+            if (!res || !res.points || res.points.length < 2) return;
+            lvRoute = res; lvSig = lvKey;
+            draw();
+          }).catch(function () { lvBusy = false; });
+        }
       }
       pts.forEach(function (x, i) {
         if (i === 0) {
@@ -6601,6 +6691,51 @@
     return Promise.resolve(fallback());
   }
 
+  /* يقسّم خط المسار الكامل لوصلات: كل وصلة من محطة للمحطة اللي بعدها.
+     بيدوّر على أقرب نقطة في الخط لكل محطة، فبيشتغل مع أي مزوّد مسارات. */
+  function splitAtStops(points, stops) {
+    if (!points || points.length < 2 || !stops || !stops.length) return [];
+    var idx = [0], from = 0;
+    stops.forEach(function (st) {
+      var best = from, bd = Infinity;
+      for (var i = from; i < points.length; i++) {
+        var d = Math.abs(points[i].lat - st.lat) + Math.abs(points[i].lng - st.lng);
+        if (d < bd) { bd = d; best = i; }
+      }
+      idx.push(best);
+      from = best;
+    });
+    idx[idx.length - 1] = points.length - 1;
+    var legs = [];
+    for (var k = 1; k < idx.length; k++) {
+      var a = idx[k - 1], b = idx[k];
+      legs.push(b > a ? points.slice(a, b + 1) : []);
+    }
+    return legs;
+  }
+
+  /* يرسم المسار بأسلوب خرائط Google للمشي:
+     الوصلة الأولى (من الكنيسة لأول زيارة) خط منقّط بارز، والباقي باهت. */
+  function paintWalkLegs(layer, legs, opts) {
+    if (!layer || !legs || !legs.length) return;
+    opts = opts || {};
+    var hot = opts.hot || '#1a73e8', dim = opts.dim || '#aab6c9';
+    /* الباقي الأول (باهت ورقيق) عشان الوصلة النشِطة تبان فوقه */
+    legs.forEach(function (leg, i) {
+      if (i === 0 || !leg || leg.length < 2) return;
+      L.polyline(leg.map(function (p) { return [p.lat, p.lng]; }),
+        { color: dim, weight: 3, opacity: 0.45 }).addTo(layer);
+    });
+    /* الوصلة النشِطة: خط مشي منقّط بارز زي خرائط Google */
+    var first = legs[0];
+    if (first && first.length >= 2) {
+      var ll = first.map(function (p) { return [p.lat, p.lng]; });
+      L.polyline(ll, { color: '#ffffff', weight: 9, opacity: 0.95 }).addTo(layer);
+      L.polyline(ll, { color: hot, weight: 6, opacity: 1, dashArray: '1 11', lineCap: 'round' })
+        .addTo(layer);
+    }
+  }
+
   function haversine(a, b) {
     var R = 6371000, toR = Math.PI / 180;
     var dLat = (b.lat - a.lat) * toR, dLng = (b.lng - a.lng) * toR;
@@ -7249,7 +7384,9 @@
             '<button type="button" data-mode="far">من الأبعد إلى الأقرب</button>' +
             '<button type="button" data-mode="manual">ترتيب يدوي</button>' +
           '</div>' +
-          '<div class="t2map" id="t2map"></div>' +
+          '<div class="t2mapwrap"><div class="t2map" id="t2map"></div>' +
+            '<button type="button" class="t2big" id="t2bigmap" ' +
+              'data-tip="افتح المسار في شاشة كبيرة قبل البدء">⛶ تكبير</button></div>' +
           '<div class="t2sum" id="t2sum"></div>' +
           '<ol class="t2journey" id="t2journey"></ol>' +
           '<div class="hint" style="font-size:11px">' +
@@ -7401,15 +7538,48 @@
     }
 
     /* ---- خريطة صغيرة جوه النافذة: المسار والنقاط المرقّمة ---- */
+    var pvRoute = null, pvSig = '', pvBusy = false, pvFail = '';
+
     function ensureMini() {
       if (mini || !window.L || !$('t2map')) return;
       try {
         mini = L.map('t2map', { zoomControl: false, attributionControl: false,
           scrollWheelZoom: false, dragging: true }).setView([CHURCH.lat, CHURCH.lng], 14);
         addTiles(mini);
+        keepMapSized(mini);
         miniLayer = L.layerGroup().addTo(mini);
-        setTimeout(function () { if (mini) mini.invalidateSize(); }, 150);
       } catch (e) { mini = null; }
+    }
+
+    /* نجيب مسار المشي الحقيقي (خط الشوارع) بدل الخط المستقيم */
+    function fetchPreviewRoute(sig, stops) {
+      if (pvBusy || pvFail === sig) return;
+      pvBusy = true;
+      ROUTE.walking(CHURCH, stops).then(function (res) {
+        pvBusy = false;
+        if (!res || !res.points || res.points.length < 2) { pvFail = sig; return; }
+        pvRoute = res; pvSig = sig; pvFail = '';
+        drawPreview();
+        paintPreviewTotals(res);
+      }).catch(function () {
+        pvBusy = false; pvFail = sig; pvRoute = null; pvSig = '';
+        var sum = $('t2sum');
+        if (sum && journey.length) sum.setAttribute('title', 'المسار الحقيقي مش متاح — بنعرض خط مباشر');
+        drawPreview();
+      });
+    }
+
+    /* المسافة والزمن من مسار المشي الحقيقي */
+    function paintPreviewTotals(res) {
+      var sum = $('t2sum');
+      if (!sum || !res) return;
+      var total = res.total || res.legs.reduce(function (a, l) { return a + (l.dist || 0); }, 0);
+      var dur = res.legs.reduce(function (a, l) { return a + (l.dur || 0); }, 0);
+      sum.innerHTML = journey.length
+        ? '<span>🧭 ' + digit(res.legs.length + 1) + ' نقطة</span>' +
+          '<span>📏 ' + fmtDist(Math.round(total)) + '</span>' +
+          '<span>⏱ ' + (dur ? fmtSecs(dur) : fmtMins(Math.round(total))) + ' مشي</span>'
+        : '<span>المسار هيظهر هنا بعد إضافة الطلبة</span>';
     }
 
     function drawPreview() {
@@ -7423,8 +7593,19 @@
         if (r) pts.push(r);
       });
       var line = pts.map(function (p) { return [p.lat, p.lng]; });
-      if (line.length > 1) {
-        L.polyline(line, { color: '#1f3864', weight: 3, opacity: 0.85, dashArray: '6 5' }).addTo(miniLayer);
+      var sig = journey.map(function (id) {
+        var r = effPoint(recById(id), addrOf);
+        return r ? (id + ':' + r.lat.toFixed(5) + ',' + r.lng.toFixed(5)) : '';
+      }).join('|');
+
+      var walked = (pvRoute && pvSig === sig && pvRoute.points && pvRoute.points.length > 1);
+      if (walked) {
+        var legs = splitAtStops(pvRoute.points, pts.slice(1));
+        if (legs.length) paintWalkLegs(miniLayer, legs);
+        else L.polyline(line, { color: '#8fa3c2', weight: 3, opacity: .55, dashArray: '5 8' }).addTo(miniLayer);
+      } else if (line.length > 1) {
+        /* مؤقتًا خط مباشر باهت لحد ما مسار المشي يوصل */
+        L.polyline(line, { color: '#8fa3c2', weight: 3, opacity: 0.55, dashArray: '5 8' }).addTo(miniLayer);
       }
       pts.forEach(function (p, i) {
         var html;
@@ -7439,15 +7620,28 @@
       });
       if (line.length === 1) mini.setView(line[0], 15);
       else if (line.length > 1) mini.fitBounds(L.latLngBounds(line), { padding: [18, 18] });
-      /* السطر التحتي: العدد والمسافة والزمن */
-      var total = 0;
-      for (var k = 1; k < pts.length; k++) total += haversine(pts[k - 1], pts[k]);
-      var sum = $('t2sum');
-      if (sum) {
-        sum.innerHTML = journey.length
-          ? '<span>🧭 ' + digit(pts.length) + ' نقطة</span><span>📏 ' + fmtDist(Math.round(total)) + '</span>' +
-            '<span>⏱ ' + fmtMins(Math.round(total)) + ' مشي</span>'
-          : '<span>المسار هيظهر هنا بعد إضافة الطلبة</span>';
+
+      /* نجيب مسار المشي الحقيقي لو التجربة اتغيّرت */
+      if (pts.length > 1 && !walked) {
+        var want = journey.map(function (id) {
+          var r = effPoint(recById(id), addrOf);
+          return r ? { id: r.id, lat: r.lat, lng: r.lng, name: r.name } : null;
+        }).filter(Boolean);
+        if (want.length) fetchPreviewRoute(sig, want);
+      }
+
+      /* السطر التحتي: العدد والمسافة والزمن (من المسار الحقيقي لو موجود) */
+      if (!walked) {
+        var total = 0;
+        for (var k = 1; k < pts.length; k++) total += haversine(pts[k - 1], pts[k]);
+        var sum = $('t2sum');
+        if (sum) {
+          sum.innerHTML = journey.length
+            ? '<span>🧭 ' + digit(pts.length) + ' نقطة</span><span>📏 ' + fmtDist(Math.round(total)) + '</span>' +
+              '<span>⏱ ' + fmtMins(Math.round(total)) + ' مشي</span>' +
+              (pvBusy ? '<span>⏳ بحسب مسار المشي…</span>' : '')
+            : '<span>المسار هيظهر هنا بعد إضافة الطلبة</span>';
+        }
       }
     }
 
@@ -7860,9 +8054,19 @@
         alert('الرحلة فارغة — أضف طالبًا واحدًا على الأقل من الجانب الأيسر.');
         return;
       }
+      /* شاشة كبيرة للمسار الأول قبل ما الرحلة تبدأ فعليًا */
+      var stops = journey.map(function (id) { return effPoint(recById(id), addrOf); }).filter(Boolean);
       if (sheetEl) sheetEl.classList.remove('wide');
-      TOUR.beginWith(journey.slice());
+      bigRouteModal(stops, function () { TOUR.beginWith(journey.slice()); });
     };
+    /* 📍 زر الخريطة الكبيرة من داخل نافذة الرحلة */
+    if ($('t2bigmap')) {
+      $('t2bigmap').onclick = function () {
+        if (!journey.length) { alert('أضف طالبًا أولًا.'); return; }
+        var stops = journey.map(function (id) { return effPoint(recById(id), addrOf); }).filter(Boolean);
+        bigRouteModal(stops, null);
+      };
+    }
     $('tourClose').onclick = function () {
       if (sheetEl) sheetEl.classList.remove('wide');
       closeModal();
@@ -8724,6 +8928,7 @@
       addStudentModal: addStudentModal, altAddrModal: altAddrModal,
       VPICK: VPICK, VISITORS: VISITORS, visitorPicker: visitorPicker, normVisitors: normVisitors,
       effPoint: effPoint, parseAddrMap: parseAddrMap,
+      splitAtStops: splitAtStops, paintWalkLegs: paintWalkLegs, bigRouteModal: bigRouteModal,
       syncZonesToSheet: syncZonesToSheet,
       journeyHistoryModal: function () { journeyHistoryModal(); },
       historyJourneyModal: function (n) { historyJourneyModal(n); },
@@ -9643,7 +9848,21 @@
           var one = p1.value();
           t('visitor picker splits and rejoins with a dash',
             two === 'مينا - مارينا' && chips === 2 && one === 'مارينا', two + ' | ' + one);
-          t('route uses the chosen alternative address', (function () {
+          t('walk route splits into one leg per stop', (function () {
+          var pts = [
+            { lat: 0.000, lng: 0.000 }, { lat: 0.010, lng: 0.000 },
+            { lat: 0.020, lng: 0.000 }, { lat: 0.021, lng: 0.000 },
+            { lat: 0.030, lng: 0.000 }
+          ];
+          var stops = [{ lat: 0.010, lng: 0 }, { lat: 0.021, lng: 0 }, { lat: 0.030, lng: 0 }];
+          var legs = S.splitAtStops(pts, stops);
+          /* الوصلة التانية بتغطي نقطتين في الخط (0.020 و 0.021) فطولها ٣ */
+          return legs.length === 3 && legs[0].length === 2 && legs[1].length === 3 &&
+                 legs[2].length === 2;
+        })());
+        t('walk route splitter tolerates empty input', S.splitAtStops([], []).length === 0 &&
+          S.splitAtStops([{ lat: 1, lng: 1 }], [{ lat: 1, lng: 1 }]).length === 0);
+        t('route uses the chosen alternative address', (function () {
           var rec = { id: 9, lat: 30.1, lng: 31.3, alt: { lat: 30.2, lng: 31.4 } };
           var alt = S.effPoint(rec, { '9': 'alt' });
           var main = S.effPoint(rec, {});
