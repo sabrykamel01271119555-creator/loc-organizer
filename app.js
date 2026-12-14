@@ -240,7 +240,7 @@
   /*      كل تعديل (إحداثيات / اعتماد / ملاحظة) بيتسجل هنا، وبيتحفظ في     */
   /*      المتصفح دايمًا + في الملف locations.json لما التطبيق يعمل على    */
   /*      السيرفر المحلي (node serve.js).                                  */
-  window.LOCORG_BUILD = '2026-12-13.2';
+  window.LOCORG_BUILD = '2026-12-14.1';
 
   /* ------------------------------------------------------------------ */
   function nowISO() { return new Date().toISOString(); }
@@ -889,6 +889,7 @@
         STORE.server = true;
         var local = STORE.doc;
         var changed = false;
+        VISIT_DIAG = { server: 0, kept: 0, noDate: 0, at: new Date().toISOString() };
         ['places', 'regions', 'visits'].forEach(function (kind) {
           var srv = res[kind] || {};
           if (!local[kind]) local[kind] = {};
@@ -905,11 +906,15 @@
             if (kind === 'visits' && Array.isArray(a)) {
               /* الشيت هو المرجع: بناخد زياراته، ونحتفظ بزيارة محلية بس لو
                  لسه «معلّقة» (اتسجلت ولسه مااتأكدتش على السيرفر) */
-              var merged = [], seen = {};
+              var merged = [], seen = {}, noDate = 0, uniq = 0;
               var pushV = function (v, fromServer) {
                 if (!v) return;
                 v.at = dayOf(v.at);
-                var key = String(v.at) + '|' + String(v.by || '').trim();
+                /* لو التاريخ فاضي (عمود مختلف في الشيت) ما ندمجش الزيارات
+                   في بعض، وإلا كل زيارات الطالب بتتحول لزيارة واحدة */
+                var key;
+                if (!v.at) { uniq++; noDate++; key = '@nodate-' + uniq + '-' + String(v.by || ''); }
+                else key = String(v.at) + '|' + String(v.by || '').trim();
                 if (seen[key]) return;
                 seen[key] = true;
                 if (fromServer) { v.pending = false; }
@@ -926,6 +931,9 @@
               merged.sort(function (x, y) { return String(y.at).localeCompare(String(x.at)); });
               if (!b || merged.length !== (b || []).length) changed = true;
               local[kind][k] = merged;
+              VISIT_DIAG.server += a.length;
+              VISIT_DIAG.kept += merged.length;
+              VISIT_DIAG.noDate += noDate;
             } else {
               var aAt = (a && a.at) || (a && a[0] && a[0].at) || '';
               var bAt = (b && b.at) || (b && b[0] && b[0].at) || '';
@@ -3876,6 +3884,14 @@
         digit(plannedStats().students) + ' طالب') +
       '</div>';
 
+    /* تحذير واضح لو في زيارات في الشيت بدون تاريخ مفهوم */
+    if (VISIT_DIAG.noDate > 0) {
+      h += '<div class="dashwarn">⚠️ فيه <b>' + digit(VISIT_DIAG.noDate) + '</b> زيارة' +
+        ' تاريخها مش مقروء من الشيت — بتتحسب في العدد الكلي بس مش بتظهر في رسمة الشهور.' +
+        '<div style="font-size:10.5px;margin-top:3px">اتأكد إن عمود التاريخ في تاب <b>visits</b> ' +
+        'اسمه <b>visitAt</b> والتاريخ مكتوب بصيغة <b>YYYY-MM-DD</b> (مثال 2026-11-21).</div></div>';
+    }
+
     /* سطر تشخيص: يساعد على معرفة سبب أي رقم غلط */
     (function () {
       var withLast = 0, sumBands = 0, sample = '';
@@ -3887,7 +3903,11 @@
         'background:#f7f9fc;border:1px solid var(--line);border-radius:8px;padding:6px 8px;margin:4px 0 8px">' +
         '🔎 تشخيص: زيارات محفوظة = ' + digit(st.visits) + ' · طلبة عندهم آخر زيارة = ' + digit(withLast) +
         ' · مجموع الشرائح (مع لم يُزَر) = ' + digit(sumBands) + ' · مثال تاريخ = ' +
-        esc(sample || '—') + ' · رحلات مخطّطة = ' + digit(plannedStats().journeys) +
+        esc(sample || '—') + ' · زيارات من الشيت = ' + digit(VISIT_DIAG.server) +
+        ' (بدون تاريخ: ' + digit(VISIT_DIAG.noDate) + ')' +
+        (VISIT_DIAG.srvRaw ? ' · صفوف الشيت = ' + digit(VISIT_DIAG.srvRaw) +
+          (VISIT_DIAG.srvNoDate ? ' (بلا تاريخ: ' + digit(VISIT_DIAG.srvNoDate) + ')' : '') : '') +
+        ' · رحلات مخطّطة = ' + digit(plannedStats().journeys) +
         ' · نسخة التطبيق = ' + esc(window.LOCORG_BUILD || '?') +
         ' · نسخة السيرفر = ' + esc(state.srvVersion || 'لم يُفحص') + '</div>';
     })();
@@ -6135,6 +6155,9 @@
     var b = $('btnJourneys');
     if (b) b.classList.toggle('on', JOURNEYS.count() > 0);
   }
+
+  /* تشخيص: كام زيارة وصلت من الشيت وكام واحدة تاريخها اتفهم */
+  var VISIT_DIAG = { server: 0, kept: 0, noDate: 0, at: '' };
 
   function visitsDoc() {
     if (!STORE.doc.visits) STORE.doc.visits = {};
