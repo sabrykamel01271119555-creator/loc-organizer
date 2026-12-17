@@ -243,7 +243,7 @@
   /*      كل تعديل (إحداثيات / اعتماد / ملاحظة) بيتسجل هنا، وبيتحفظ في     */
   /*      المتصفح دايمًا + في الملف locations.json لما التطبيق يعمل على    */
   /*      السيرفر المحلي (node serve.js).                                  */
-  window.LOCORG_BUILD = '2026-12-17.2';
+  window.LOCORG_BUILD = '2026-12-17.3';
 
   /* ------------------------------------------------------------------ */
   function nowISO() { return new Date().toISOString(); }
@@ -1335,6 +1335,28 @@
     return h;
   }
 
+  /* دبوس العنوان البديل بشكل معيّن (◆) وبداخله رقم الطالب — SVG بيتحول لصورة،
+     فبيبان بنفس الشكل على Google Maps وOpenStreetMap (من غير أي مكتبة) */
+  function altDiamondIcon(no, size) {
+    var s = size || 30;
+    var c = s / 2;
+    var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + s + '" height="' + s +
+      '" viewBox="0 0 ' + s + ' ' + s + '">' +
+      '<g transform="rotate(45 ' + c + ' ' + c + ')">' +
+        '<rect x="' + (c * 0.36) + '" y="' + (c * 0.36) + '" width="' + (c * 1.28) + '" height="' +
+          (c * 1.28) + '" rx="' + (c * 0.22) + '" fill="#8a5a00" stroke="#ffffff" stroke-width="2.2"/>' +
+      '</g>' +
+      '<text x="' + c + '" y="' + (c + 4.2) + '" text-anchor="middle" ' +
+        'font-family="Segoe UI,Tahoma,Arial,sans-serif" font-size="' + Math.round(s * 0.40) +
+        '" font-weight="700" fill="#ffffff">' + String(no) + '</text>' +
+      '<circle cx="' + (c * 0.30) + '" cy="' + (c * 0.30) + '" r="' + (s * 0.17) +
+        '" fill="#fff8e8" stroke="#d8a94a" stroke-width="1"/>' +
+      '<text x="' + (c * 0.30) + '" y="' + (c * 0.30 + s * 0.055) + '" text-anchor="middle" ' +
+        'font-size="' + Math.round(s * 0.20) + '" fill="#8a5a00">ب</text>' +
+    '</svg>';
+    return 'data:image/svg+xml;charset=UTF-8,' + encodeURIComponent(svg);
+  }
+
   /* ---- popup / card HTML ---- */
   /* نافذة دبوس العنوان البديل */
   function altPopupHTML(r) {
@@ -1856,17 +1878,19 @@
         self.altLines.push(new google.maps.Polyline({
           path: [{ lat: r.lat, lng: r.lng }, { lat: ap.lat, lng: ap.lng }],
           map: self.map, strokeColor: '#7a4f00', strokeOpacity: 0.85, strokeWeight: 2.4,
-          icons: [{ icon: { path: 'M 0,-1 0,1', strokeOpacity: 0.6, scale: 3 },
-            offset: '0', repeat: '14px' }],
+          icons: [{ icon: { path: 'M 0,-1 0,1', strokeColor: '#7a4f00', strokeOpacity: 0.9,
+              strokeWeight: 2.4, scale: 3.2 }, offset: '0', repeat: '12px' }],
           clickable: false, zIndex: 300
         }));
         var m = new google.maps.Marker({
           position: { lat: ap.lat, lng: ap.lng }, map: self.map,
-          title: 'عنوان بديل ' + r.no + ' — ' + (r.alt.label || ''),
-          label: { text: String(r.no), color: '#ffffff', fontSize: '10px', fontWeight: '700' },
+          title: '🧓 عنوان بديل ' + r.no + ' — ' + (r.alt.label || '') + ' · ' + r.name,
+          /* معيّن (◆) بنفس رقم الطالب — مش سهم، عشان يبان زي OpenStreetMap بالظبط */
           icon: {
-            path: google.maps.SymbolPath.FORWARD_CLOSED_ARROW, scale: 4.5, rotation: 45,
-            fillColor: '#8a5a00', fillOpacity: 1, strokeColor: '#ffffff', strokeWeight: 2
+            url: altDiamondIcon(r.no, 30),
+            scaledSize: new google.maps.Size(30, 30),
+            anchor: new google.maps.Point(15, 15),
+            labelOrigin: new google.maps.Point(15, 15)
           },
           zIndex: 500
         });
@@ -10090,6 +10114,7 @@
       VPICK: VPICK, VISITORS: VISITORS, visitorPicker: visitorPicker, normVisitors: normVisitors,
       effPoint: effPoint, parseAddrMap: parseAddrMap, altPointOf: altPointOf,
       focusAltById: focusAltById, altPopupHTML: altPopupHTML, ensureMapLegend: ensureMapLegend,
+      altDiamondIcon: altDiamondIcon,
       splitAtStops: splitAtStops, paintWalkLegs: paintWalkLegs, bigRouteModal: bigRouteModal,
       syncZonesToSheet: syncZonesToSheet,
       journeyHistoryModal: function () { journeyHistoryModal(); },
@@ -11223,6 +11248,13 @@
           var r = { lat: 30.1, lng: 31.3, alt: { label: 'بيت الجد', lat: 30.2, lng: 31.4 } };
           var p = S.altPointOf(r);
           return p && p.lat === 30.2 && S.altPopupHTML && typeof S.altPopupHTML === 'function';
+        })());
+        t('alternative pin is a diamond carrying the student number', (function () {
+          var u = S.altDiamondIcon ? S.altDiamondIcon(37) : '';
+          if (!u || u.indexOf('data:image/svg+xml') !== 0) return false;
+          var svg = decodeURIComponent(u.split(',')[1]);
+          /* معيّن = rect متدار بحواف مدوّرة جوه g متدار 45°، والرقم نص جوه الـSVG */
+          return /rotate\(45/.test(svg) && /<rect/.test(svg) && svg.indexOf('>37<') > 0;
         })());
         t('alternative pins can be toggled from the map legend', (function () {
           S.ensureMapLegend && S.ensureMapLegend();
