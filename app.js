@@ -240,7 +240,7 @@
   /*      كل تعديل (إحداثيات / اعتماد / ملاحظة) بيتسجل هنا، وبيتحفظ في     */
   /*      المتصفح دايمًا + في الملف locations.json لما التطبيق يعمل على    */
   /*      السيرفر المحلي (node serve.js).                                  */
-  window.LOCORG_BUILD = '2026-12-15.1';
+  window.LOCORG_BUILD = '2026-12-17.1';
 
   /* ------------------------------------------------------------------ */
   function nowISO() { return new Date().toISOString(); }
@@ -764,15 +764,19 @@
       };
     },
     lastError: '',
-    load: function () {
+    /* opts.emptyOk = true: الشيت الفاضي (0 طالب) يعتبر قراءة ناجحة
+       (مهم بعد حذف صف كامل — من غيرها التطبيق بيرجع لبيانات data.js القديمة) */
+    load: function (opts) {
+      opts = opts || {};
       var acc = API.account();
       if (!API.enabled()) { PEOPLE_SRC.lastError = 'رابط الشيت غير مضبوط في config.js'; return Promise.resolve(false); }
       if (!acc.token) { PEOPLE_SRC.lastError = 'لا يوجد توكن — سجّل الدخول من جديد'; return Promise.resolve(false); }
 
       function attempt(left) {
         return API.get({ action: 'people', token: acc.token }, 25000).then(function (res) {
-          if (res && res.ok && (res.people || []).length) {
-            window.PEOPLE = PEOPLE_SRC.mergeMissing(res.people.map(PEOPLE_SRC.normalize));
+          if (res && res.ok && ((res.people || []).length || opts.emptyOk)) {
+            window.PEOPLE = !(res.people || []).length ? []
+              : PEOPLE_SRC.mergeMissing(res.people.map(PEOPLE_SRC.normalize));
             PEOPLE_SRC.fromSheet = true;
             try { CACHE.save({ people: window.PEOPLE }); } catch (e) {}
             return true;
@@ -3264,6 +3268,667 @@
     };
   }
 
+  /* ================================================================== */
+  /*  قراءة ملف xlsx في المتصفح (بدون مكتبات) — فك zip + XML بسيط        */
+  /* ================================================================== */
+  var XLSX_MIN = {
+    colIndex: function (letters) {
+      var n = 0, s = String(letters || '').toUpperCase();
+      for (var i = 0; i < s.length; i++) n = n * 26 + (s.charCodeAt(i) - 64);
+      return n > 0 ? n - 1 : 0;
+    },
+    read: function (buffer) {
+      var self = this;
+      var u8 = new Uint8Array(buffer);
+      var dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+      var eocd = -1, stop = Math.max(0, u8.length - 66000);
+      for (var i = u8.length - 22; i >= stop; i--) {
+        if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+      }
+      if (eocd < 0) return Promise.reject(new Error('الملف مش xlsx صالح (zip مقطوع)'));
+      var count = dv.getUint16(eocd + 10, true);
+      var cdOff = dv.getUint32(eocd + 16, true);
+      var entries = {}, p = cdOff;
+      for (var n = 0; n < count; n++) {
+        if (dv.getUint32(p, true) !== 0x02014b50) break;
+        var method = dv.getUint16(p + 10, true);
+        var csize = dv.getUint32(p + 20, true);
+        var nameLen = dv.getUint16(p + 28, true);
+        var extraLen = dv.getUint16(p + 30, true);
+        var cmtLen = dv.getUint16(p + 32, true);
+        var localOff = dv.getUint32(p + 42, true);
+        var name = new TextDecoder('utf-8').decode(u8.subarray(p + 46, p + 46 + nameLen));
+        entries[name] = { method: method, csize: csize, off: localOff };
+        p += 46 + nameLen + extraLen + cmtLen;
+      }
+      function readEntry(name) {
+        var e = entries[name];
+        if (!e) return Promise.resolve(null);
+        var lp = e.off;
+        var ln = dv.getUint16(lp + 26, true);
+        var le = dv.getUint16(lp + 28, true);
+        var start = lp + 30 + ln + le;
+        var data = u8.subarray(start, start + e.csize);
+        if (e.method === 0) return Promise.resolve(new TextDecoder('utf-8').decode(data));
+        if (typeof DecompressionStream === 'undefined') {
+          return Promise.reject(new Error('المتصفح قديم — لازم Chrome/Edge حديث لفك ضغط الملف'));
+        }
+        var stream = new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+        return new Response(stream).text();
+      }
+      return Promise.all([readEntry('xl/workbook.xml'), readEntry('xl/_rels/workbook.xml.rels'),
+        readEntry('xl/sharedStrings.xml')]).then(function (parts) {
+        var wb = parts[0], rels = parts[1], shared = parts[2];
+        var sheetName = 'xl/worksheets/sheet1.xml';
+        try {
+          var wdoc = new DOMParser().parseFromString(wb, 'application/xml');
+          var sh = wdoc.getElementsByTagName('sheet')[0];
+          var rid = sh && (sh.getAttribute('r:id') || sh.getAttribute('id'));
+          if (rid && rels) {
+            var rdoc = new DOMParser().parseFromString(rels, 'application/xml');
+            var rl = rdoc.getElementsByTagName('Relationship');
+            for (var q = 0; q < rl.length; q++) {
+              if (rl[q].getAttribute('Id') !== rid) continue;
+              var t = String(rl[q].getAttribute('Target') || '').replace(/^\/?xl\//, '').replace(/^\.\//, '');
+              if (t) sheetName = 'xl/' + t;
+              break;
+            }
+          }
+        } catch (e) {}
+        return readEntry(sheetName).then(function (sheet) {
+          return { sheet: sheet, shared: shared };
+        });
+      }).then(function (r) {
+        if (!r.sheet) throw new Error('مفيش شيت جوه الملف');
+        return self.parse(r.sheet, r.shared);
+      });
+    },
+    parse: function (sheetXml, sharedXml) {
+      var S = [];
+      if (sharedXml) {
+        var sd = new DOMParser().parseFromString(sharedXml, 'application/xml');
+        var sis = sd.getElementsByTagName('si');
+        for (var i = 0; i < sis.length; i++) {
+          var ts = sis[i].getElementsByTagName('t'), v = '';
+          for (var j = 0; j < ts.length; j++) v += ts[j].textContent;
+          S.push(v);
+        }
+      }
+      var dd = new DOMParser().parseFromString(sheetXml, 'application/xml');
+      var rowEls = dd.getElementsByTagName('row'), out = [];
+      for (var r = 0; r < rowEls.length; r++) {
+        var cs = rowEls[r].getElementsByTagName('c'), arr = [];
+        for (var c = 0; c < cs.length; c++) {
+          var cell = cs[c];
+          var ref = String(cell.getAttribute('r') || '');
+          var col = this.colIndex(ref.replace(/[0-9]/g, ''));
+          var t = cell.getAttribute('t') || '';
+          var val = '';
+          if (t === 's') {
+            var sv = cell.getElementsByTagName('v')[0];
+            val = sv ? (S[Number(sv.textContent)] || '') : '';
+          } else if (t === 'inlineStr') {
+            var its = cell.getElementsByTagName('t');
+            for (var k = 0; k < its.length; k++) val += its[k].textContent;
+          } else {
+            var nv = cell.getElementsByTagName('v')[0];
+            val = nv ? nv.textContent : '';
+          }
+          arr[col] = String(val == null ? '' : val).trim();
+        }
+        for (var z = 0; z < arr.length; z++) if (arr[z] === undefined) arr[z] = '';
+        out.push(arr);
+      }
+      return out;
+    }
+  };
+
+  /* ================================================================== */
+  /*  استيراد صف: مقارنة الملف مع الشيت + ربط مواقع العائلات              */
+  /* ================================================================== */
+  var GRADE_IMPORT = {
+    FIELDS: [
+      { k: 'name', t: 'الاسم' },
+      { k: 'phone', t: 'الموبايل' },
+      { k: 'address', t: 'العنوان' },
+      { k: 'zone', t: 'المنطقة' },
+      { k: 'father', t: 'اسم الأب' },
+      { k: 'fatherPhone', t: 'موبايل الأب' },
+      { k: 'mother', t: 'اسم الأم' },
+      { k: 'motherPhone', t: 'موبايل الأم' },
+      { k: 'notes', t: 'ملاحظات' }
+    ],
+    HEAD: {
+      name: ['name', 'الاسم', 'اسم الطالب'],
+      phone: ['mobile', 'phone', 'الموبايل', 'موبايل', 'الموبايل الأساسي'],
+      address: ['address', 'العنوان', 'العنوان بالتفصيل'],
+      zone: ['area', 'المنطقة'],
+      grade: ['grade /academic year', 'grade', 'الصف', 'الصف الدراسي'],
+      father: ['father name', 'father', 'اسم الأب', 'الأب'],
+      fatherPhone: ['father mobile', 'father phone', 'موبايل الأب'],
+      mother: ['mother name', 'mother', 'اسم الأم', 'الأم'],
+      motherPhone: ['mother mobile', 'mother phone', 'موبايل الأم'],
+      notes: ['notes', 'ملاحظات'],
+      lat: ['lat', 'latitude'],
+      lng: ['lng', 'longitude']
+    },
+    txt: function (v) { return String(v == null ? '' : v).replace(/\s+/g, ' ').trim(); },
+    digits: function (v) { return String(v == null ? '' : v).replace(/[^0-9]/g, ''); },
+    phone: function (v) {
+      var d = this.digits(v);
+      if (d.length === 12 && d.indexOf('20') === 0) d = '0' + d.slice(2);
+      else if (d.length === 10 && d.charAt(0) === '1') d = '0' + d;
+      return d.length >= 10 ? d : '';
+    },
+    cleanName: function (v) { return this.txt(v).replace(/^#+\s*/, '').replace(/\s*#+$/, ''); },
+    nameKey: function (v) {
+      return this.txt(v).replace(/[#*_]/g, ' ').replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي')
+        .replace(/ة/g, 'ه').replace(/[^ء-ي0-9a-zA-Z ]/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
+    },
+    samePerson: function (a, b) {
+      var x = this.nameKey(a), y = this.nameKey(b);
+      if (!x || !y) return false;
+      if (x === y) return true;
+      var tx = x.split(' '), ty = y.split(' '), n = Math.min(tx.length, ty.length), k = 0;
+      for (var i = 0; i < n; i++) { if (tx[i] !== ty[i]) break; k++; }
+      return k >= 2;
+    },
+    colMap: function (head) {
+      var self = this, map = {};
+      var norm = (head || []).map(function (h) { return self.nameKey(h); });
+      Object.keys(this.HEAD).forEach(function (k) {
+        var names = self.HEAD[k];
+        for (var i = 0; i < names.length; i++) {
+          var idx = norm.indexOf(self.nameKey(names[i]));
+          if (idx >= 0) { map[k] = idx; break; }
+        }
+      });
+      return map;
+    },
+    /* matrix → صفوف مفهومة (العنوان = عمود العنوان + عمود المنطقة ملزوقين) */
+    rowsFrom: function (matrix, grade) {
+      var head = (matrix || [])[0] || [];
+      var map = this.colMap(head);
+      var out = [];
+      for (var i = 1; i < matrix.length; i++) {
+        var row = matrix[i] || [];
+        var name = this.cleanName(row[map.name]);
+        if (!name) continue;
+        var addr = this.txt(row[map.address]);
+        var zone = this.txt(row[map.zone]);
+        if (zone && addr && addr.indexOf(zone) < 0) addr = addr + ' — ' + zone;
+        else if (!addr) addr = zone;
+        var g = Number(this.digits(row[map.grade]));
+        out.push({
+          name: name,
+          phone: this.phone(row[map.phone]),
+          address: addr,
+          zone: zone,
+          grade: g || Number(grade) || 0,
+          father: this.txt(row[map.father]),
+          fatherPhone: this.phone(row[map.fatherPhone]),
+          mother: this.txt(row[map.mother]),
+          motherPhone: this.phone(row[map.motherPhone]),
+          notes: this.txt(row[map.notes]),
+          lat: this.txt(row[map.lat]),
+          lng: this.txt(row[map.lng]),
+          _line: i
+        });
+      }
+      return out;
+    },
+    /* مقارنة صفوف الملف مع سجلات الشيت الحالية */
+    diff: function (rows, records, grade) {
+      var self = this;
+      var byPhone = {}, byName = {};
+      (records || []).forEach(function (r) {
+        var ph = self.digits(r.phone);
+        if (ph.length >= 10) byPhone[ph.slice(-10)] = r;
+        byName[self.nameKey(r.name)] = r;
+      });
+      var items = [], added = 0, changed = 0, same = 0;
+      rows.forEach(function (row) {
+        var ph = self.digits(row.phone);
+        var rec = (ph.length >= 10 ? byPhone[ph.slice(-10)] : null) || byName[self.nameKey(row.name)] || null;
+        if (rec && !self.samePerson(row.name, rec.name)) rec = byName[self.nameKey(row.name)] || null;
+        var diffs = [];
+        if (rec) {
+          self.FIELDS.forEach(function (f) {
+            var a, b;
+            if (f.k === 'phone' || f.k === 'fatherPhone' || f.k === 'motherPhone') {
+              a = self.phone(rec[f.k]); b = self.phone(row[f.k]);
+            } else if (f.k === 'grade') {
+              a = String(Number(rec.grade) || 0); b = String(Number(row.grade) || Number(grade) || 0);
+            } else {
+              a = self.txt(rec[f.k]); b = self.txt(row[f.k]);
+            }
+            /* العنوان في الملف ملزوق معاه المنطقة — بنقارن من غير اللزقة دي
+               عشان الفرق يبان بس لو العنوان نفسه اتغيّر */
+            if (f.k === 'address' && b) {
+              var zz = self.txt(row.zone);
+              if (zz && b.slice(-(zz.length + 3)) === ' — ' + zz) b = b.slice(0, -(zz.length + 3));
+            }
+            if (b && a !== b) diffs.push({ k: f.k, t: f.t, sheet: a, xls: b });
+          });
+        }
+        if (!rec) { items.push({ row: row, rec: null, isNew: true, diffs: diffs }); added++; }
+        else if (diffs.length) { items.push({ row: row, rec: rec, isNew: false, diffs: diffs }); changed++; }
+        else same++;
+      });
+      return { items: items, added: added, changed: changed, same: same, total: rows.length };
+    },
+    /* ربط متوقع للطلبة الجدد بمواقع موجودة في الشيت (نفس منطق السيرفر) */
+    famKeys: function (p) {
+      var out = [];
+      var self = this;
+      ['phone', 'fatherPhone', 'motherPhone'].forEach(function (k) {
+        var d = self.digits(p[k]);
+        if (d.length >= 10) out.push('ph:' + d.slice(-10));
+      });
+      var fa = this.nameKey(p.father), ad = this.nameKey(p.address), zn = this.nameKey(p.zone);
+      if (fa && ad.length > 6) out.push('fa:' + fa + '|' + ad);
+      if (fa && fa.split(' ').length >= 2) out.push('f:' + fa);
+      if (ad.length >= 10) out.push('ad:' + ad + '|' + zn);
+      return out;
+    },
+    linkPreview: function (rows, records) {
+      var self = this;
+      var fam = {};
+      (records || []).forEach(function (r) {
+        var hasLoc = r.lat != null && r.lng != null && !isNaN(Number(r.lat)) && !isNaN(Number(r.lng));
+        if (!hasLoc) return;
+        self.famKeys(r).forEach(function (k) {
+          var cur = fam[k];
+          if (!cur || (r.reviewed && !cur.rec.reviewed)) fam[k] = { rec: r };
+        });
+      });
+      return rows.map(function (row) {
+        var keys = self.famKeys(row), hit = null, why = '';
+        for (var i = 0; i < keys.length && !hit; i++) {
+          if (fam[keys[i]]) {
+            hit = fam[keys[i]].rec;
+            why = keys[i].indexOf('ph:') === 0 ? 'نفس الموبايل'
+              : (keys[i].indexOf('f:') === 0 || keys[i].indexOf('fa:') === 0) ? 'نفس اسم الأب'
+              : 'نفس العنوان';
+          }
+        }
+        return { row: row, from: hit, why: why };
+      });
+    }
+  };
+
+  /* نافذة المسؤول: بيانات الصفوف (استيراد بمقارنة + حذف صف) */
+  function gradesAdminModal() {
+    if (!isAdmin()) { alert('النافذة دي للمسؤول بس.'); return; }
+    var body =
+      '<div class="uhint">' +
+        '<b>١) اختار الصف والملف:</b> لو الصف <b>موجود</b> في الشيت، بيظهر لك ' +
+        '<b>مقارنة لكل طالب</b> — تختار لكل خانة: من <b>الملف</b> ولا تسيب <b>الشيت</b>. ' +
+        'ولو الصف <b>جديد</b>، بيرفع كل الطلبة ويحاول <b>يربط مواقع العائلات</b> ' +
+        '(نفس الموبايل / اسم الأب / العنوان) وينسخ الموقع المعتمد من الشيت.' +
+      '</div>' +
+      '<div class="gibar">' +
+        '<select id="giGrade" class="din">' + [1, 2, 3, 4, 5, 6].map(function (g) {
+          return '<option value="' + g + '">' + esc(gradeLabel(g)) + '</option>';
+        }).join('') + '</select>' +
+        '<input type="file" id="giFile" accept=".xlsx" class="din" />' +
+        '<button class="btn primary db" id="giPick">📥 اقرا الملف وقارن</button>' +
+      '</div>' +
+      '<div id="giMsg" class="umsg"></div>' +
+      '<div class="usec">الصفوف الموجودة في الشيت</div>' +
+      '<div id="giGrades" class="ulist"><div class="uhint">… بجيب عدد الطلبة في كل صف</div></div>';
+
+    openModal('📚 بيانات الصفوف — استيراد ومقارنة وحذف', body,
+      '<button class="btn" id="giRefresh">🔄 تحديث</button>' +
+      '<button class="btn ghost" id="giClose">إغلاق</button>', { wide: true });
+
+    function say(t, bad) {
+      var el = $('giMsg');
+      if (!el) return;
+      el.textContent = t || '';
+      el.className = 'umsg' + (bad ? ' bad' : (t ? ' good' : ''));
+    }
+
+    function renderGrades() {
+      var box = $('giGrades');
+      if (!box) return;
+      if (!API.enabled()) {
+        box.innerHTML = '<div class="empty">الاستيراد محتاج اتصال بـGoogle Sheets من ⚙️ الإعدادات.</div>';
+        return;
+      }
+      box.innerHTML = '<div class="uhint">… بحدّث</div>';
+      var q = API.authParams();
+      q.action = 'admin.gradeStats';
+      API.get(q, 20000).then(function (r) {
+        if (!r || !r.ok) {
+          box.innerHTML = '<div class="empty">⚠️ ' + esc((r && r.error) || 'فشل جلب الصفوف') +
+            '<br><span style="font-size:11px">لو الرسالة «action غير معروف» يبقى السيرفر منشور من مدة — ' +
+            'الصق Code.gs الجديد واعمل New version.</span></div>';
+          return;
+        }
+        var gs = r.grades || [];
+        if (!gs.length) {
+          box.innerHTML = '<div class="empty">مفيش طلبة في الشيت لسه — ابدأ باستيراد صف جديد.</div>';
+          return;
+        }
+        box.innerHTML = gs.map(function (g) {
+          return '<div class="urow" data-g="' + g.grade + '">' +
+            '<div class="uav">' + (g.grade ? digit(g.grade) : '؟') + '</div>' +
+            '<div class="uwho"><b>' + esc(gradeLabel(g.grade)) + '</b>' +
+              '<span class="umail">' + digit(g.count) + ' طالب · ' + digit(g.zones) + ' منطقة · ' +
+              'فيهم موقع: ' + digit(g.loc) + ' (معتمد ' + digit(g.reviewed) + ')</span></div>' +
+            '<div class="uacts">' +
+              '<button class="btn sm ghost" data-gimp="' + g.grade + '">📥 استيراد/مقارنة</button>' +
+              '<button class="btn sm" data-gdel="' + g.grade + '" data-gcount="' + g.count + '">🗑️ حذف الصف</button>' +
+            '</div></div>';
+        }).join('');
+        Array.prototype.forEach.call(box.querySelectorAll('[data-gimp]'), function (b) {
+          b.onclick = function () {
+            var g = b.getAttribute('data-gimp');
+            if ($('giGrade')) $('giGrade').value = g;
+            if ($('giFile')) { try { $('giFile').click(); } catch (e) {} }
+            say('اختار ملف ' + gradeLabel(Number(g)) + ' (xlsx) وهو هيقراه ويقارنه على طول.');
+          };
+        });
+        Array.prototype.forEach.call(box.querySelectorAll('[data-gdel]'), function (b) {
+          b.onclick = function () {
+            deleteGradeFlow(Number(b.getAttribute('data-gdel')), Number(b.getAttribute('data-gcount')) || 0);
+          };
+        });
+      }).catch(function (e) {
+        box.innerHTML = '<div class="empty">⚠️ ' + esc(e.message) + '</div>';
+      });
+    }
+
+    function deleteGradeFlow(g, count) {
+      var body2 =
+        '<div class="uhint" style="color:#a61b1b;font-weight:700;font-size:13px">' +
+          '⚠️ حذف كل بيانات ' + esc(gradeLabel(g)) + ' من الشيت.</div>' +
+        '<div class="uhint">هيتحذف <b>' + digit(count) + '</b> طالب + مواقعهم + زياراتهم. ' +
+          'الرحلات المخطّطة بتفضل زي ما هي. العملية للمسؤول بس ومش ليها رجوع ' +
+          '(النسخة الاحتياطية من <b>scripts/backup_zip.py</b> هي الأمان).</div>' +
+        '<label class="fld"><span>اكتب رقم الصف (<b>' + digit(g) + '</b>) للتأكيد</span>' +
+          '<input id="gdSure" type="text" dir="ltr" placeholder="' + g + '" /></label>' +
+        '<div class="asmsg" id="gdMsg"></div>';
+      openModal('🗑️ حذف صف كامل', body2,
+        '<button class="btn" id="gdGo" style="background:#a61b1b;border-color:#a61b1b;color:#fff">🗑️ احذف نهائي</button>' +
+        '<button class="btn ghost" id="gdCancel">إلغاء</button>');
+      $('gdCancel').onclick = function () { gradesAdminModal(); };
+      $('gdGo').onclick = function () {
+        var typed = String(($('gdSure') || {}).value || '').trim();
+        var m = $('gdMsg');
+        if (typed !== String(g)) {
+          m.className = 'asmsg bad';
+          m.textContent = 'رقم الصف مش مطابق — اكتب ' + g + ' للتأكيد.';
+          return;
+        }
+        this.disabled = true;
+        m.className = 'asmsg';
+        m.textContent = '… باحذف من الشيت';
+        var beforeN = countGradeRecords(g);
+        var payload = API.authParams();
+        payload.action = 'admin.deleteGrade';
+        payload.grade = g;
+        payload.confirm = 'DELETE';
+        /* POST بيرجع opaque (no-cors) — فبنأكد الحذف بقراءة الأعداد بعد التحديث */
+        API.post(payload, 60000).then(function () {
+          /* POST بيرجع opaque — بنتأكد بعدد الصفوف من admin.gradeStats (قراءة عادية) */
+          var qq = API.authParams();
+          qq.action = 'admin.gradeStats';
+          return API.get(qq, 25000);
+        }).then(function (r) {
+          if (!r || !r.ok) throw new Error((r && r.error) || 'مش قادر أقرأ الشيت بعد الحذف');
+          var row = (r.grades || []).filter(function (x) { return Number(x.grade) === Number(g); })[0];
+          var afterN = row ? row.count : 0;
+          m.className = 'asmsg ok';
+          m.innerHTML = '✅ اتحذف <b>' + digit(Math.max(0, beforeN - afterN)) + '</b> طالب من ' +
+            esc(gradeLabel(g)) + ' · باقي في الشيت: <b>' + digit(afterN) + '</b> طالب من الصف ده. ' +
+            (row ? '' : 'الصف خلص خلاص من الشيت.');
+          /* تحديث القائمة عندنا: لو الشيت بقى فاضي تمامًا، load بيفشل وده طبيعي */
+          return reloadPeople().then(function () { return true; },
+            function () { return false; });
+        }).then(function () {
+          renderGrades();
+        }).catch(function (e) {
+          m.className = 'asmsg bad';
+          m.textContent = '⚠️ ' + e.message;
+        }).then(function () { if ($('gdGo')) $('gdGo').disabled = false; });
+      };
+    }
+
+    function countGradeRecords(g) {
+      return (state.records || []).filter(function (r) {
+        return Number(r.grade || 0) === Number(g);
+      }).length;
+    }
+
+    function reloadPeople() {
+      return PEOPLE_SRC.load({ emptyOk: true }).then(function (got) {
+        if (!got) return false;
+        buildRecords(); buildChips(); buildGradeChips(); buildStatusChips();
+        buildVisitChips(); applyFilter();
+        if (state.engine) { state.engine.render(state.shown); state.engine.fitAll(state.shown); }
+        return true;
+      }).catch(function () { return false; });
+    }
+
+    $('giPick').onclick = function () {
+      var f = $('giFile').files && $('giFile').files[0];
+      if (!f) { say('اختار ملف xlsx الأول (زر «استيراد/مقارنة» جنب الصف بيفتح الاختيار).', true); return; }
+      var g = Number($('giGrade').value) || 2;
+      startGradeImport(f, g, say);
+    };
+    $('giRefresh').onclick = renderGrades;
+    $('giClose').onclick = closeModal;
+    if ($('giFile')) {
+      $('giFile').onchange = function () {
+        var f = $('giFile').files && $('giFile').files[0];
+        if (!f) return;
+        var g = Number($('giGrade').value) || 2;
+        startGradeImport(f, g, say);
+      };
+    }
+    renderGrades();
+  }
+
+  /* يقرا الملف ويجهّز نافذة المقارنة */
+  function startGradeImport(file, grade, say) {
+    function msg(t, bad) { if (say) say(t, bad); }
+    msg('… بقرا الملف (' + file.name + ')');
+    var fr = new FileReader();
+    fr.onload = function () {
+      XLSX_MIN.read(fr.result).then(function (matrix) {
+        var rows = GRADE_IMPORT.rowsFrom(matrix, grade);
+        if (!rows.length) {
+          msg('⚠️ الملف مفيهوش صفوف مفهومة — لازم عمود «الاسم/Name».', true);
+          return;
+        }
+        var existing = (state.records || []).filter(function (r) {
+          return Number(r.grade || 0) === Number(grade);
+        });
+        var diff = GRADE_IMPORT.diff(rows, state.records || [], grade);
+        msg('✓ اتقري ' + digit(rows.length) + ' طالب من الملف', false);
+        gradeCompareWindow({ file: file, grade: grade, rows: rows, diff: diff,
+          existingCount: existing.length });
+      }).catch(function (e) { msg('⚠️ ' + e.message, true); });
+    };
+    fr.onerror = function () { msg('⚠️ مش قادر أقرا الملف', true); };
+    fr.readAsArrayBuffer(file);
+  }
+
+  /* نافذة المقارنة: لكل طالب ولكل خانة — من الملف ولا من الشيت؟ */
+  function gradeCompareWindow(ctx) {
+    var grade = ctx.grade, diff = ctx.diff;
+    var isNewGrade = !ctx.existingCount;
+    var newItems = diff.items.filter(function (it) { return it.isNew; });
+    var links = GRADE_IMPORT.linkPreview(newItems.map(function (it) { return it.row; }),
+      state.records || []);
+    var linkByRow = new Map();
+    newItems.forEach(function (it, i) { linkByRow.set(it.row, links[i]); });
+    /* اللي هيتنسخ له موقع فعلاً (نفس منطق السيرفر) */
+    var linkedPreview = links.filter(function (l) { return l && l.from; });
+
+    var h = '';
+    h += '<div class="gihint ' + (isNewGrade ? 'new' : 'chg') + '">' +
+      (isNewGrade
+        ? '🆕 <b>' + esc(gradeLabel(grade)) + ' صف جديد</b> — ' + digit(diff.total) +
+          ' طالب هيتضافوا للشيت. هنحاول نربط كل طالب بموقع عائلة موجودة (نفس الموبايل / اسم الأب / العنوان).'
+        : '📊 <b>' + esc(gradeLabel(grade)) + ' موجود في الشيت</b> (' + digit(ctx.existingCount) +
+          ' طالب) · الملف فيه ' + digit(diff.total) + ' طالب — <b>' + digit(diff.added) +
+          '</b> جديد · <b>' + digit(diff.changed) + '</b> مختلف · <b>' + digit(diff.same) +
+          '</b> مطابق. تحت تقرر لكل خانة: تاخد من الملف ولا تسيب الشيت.') +
+      '</div>';
+
+    if (!diff.items.length) {
+      h += '<div class="empty">✅ كل الطلبة في الملف مطابقين للشيت — مفيش حاجة تتحدّث.</div>';
+    } else {
+      h += '<div class="gibar2">' +
+        '<button class="btn sm" id="giAllXls">📥 كل الحقوق من الملف</button>' +
+        '<button class="btn sm ghost" id="giAllSheet">↩️ سيب كل الشيت</button>' +
+        '<label class="gichk"><input type="checkbox" id="giOnlyNew" /> الطلبة الجدد بس (من غير تعديل الموجود)</label>' +
+        '</div>';
+      h += '<div class="gilist" id="giList">';
+      diff.items.forEach(function (it, i) {
+        var row = it.row;
+        if (it.isNew) {
+          var lk = linkByRow.get(row);
+          h += '<div class="gicard new" data-i="' + i + '">' +
+            '<div class="gihead"><span class="gin">' + digit(i + 1) + '</span>' +
+              '<b>' + esc(row.name) + '</b>' +
+              '<span class="gitag new">جديد</span>' +
+              (row.grade ? '<span class="giid">' + esc(gradeLabel(row.grade)) + '</span>' : '') +
+            '</div>' +
+            '<div class="gival"><b>موبايل:</b> ' + (row.phone ? '<span dir="ltr">' + esc(row.phone) + '</span>' : '—') +
+              ' · <b>منطقة:</b> ' + esc(row.zone || '—') + '</div>' +
+            '<div class="gival"><b>العنوان:</b> ' + esc(row.address || '—') + '</div>' +
+            (row.father ? '<div class="gival"><b>الأب:</b> ' + esc(row.father) + '</div>' : '') +
+            (lk && lk.from
+              ? '<div class="gilink">🔗 موقع من <b>' + esc(lk.from.name) + '</b> (' + esc(lk.why) +
+                ') — ' + (lk.from.reviewed ? 'موقع معتمد ✓' : 'موقع تقديري') + '</div>'
+              : '<div class="gilink no">بدون ربط — هيستنى تحديد الموقع يدويًا</div>') +
+            '</div>';
+          return;
+        }
+        h += '<div class="gicard" data-i="' + i + '">' +
+          '<div class="gihead"><span class="gin">' + digit(i + 1) + '</span>' +
+            '<b>' + esc(row.name) + '</b>' +
+            '<span class="gitag chg">' + digit(it.diffs.length) + ' فرق</span>' +
+            '<span class="giid">#' + esc(it.rec.id) + '</span>' +
+          '</div>';
+        it.diffs.forEach(function (d) {
+          h += '<div class="girow">' +
+            '<span class="gil">' + esc(d.t) + '</span>' +
+            '<label class="gio"><input type="radio" name="gif_' + i + '_' + d.k + '" value="xls" checked />' +
+              '<span class="giv xls">' + (d.xls || '—') + '</span><i>الملف</i></label>' +
+            '<label class="gio"><input type="radio" name="gif_' + i + '_' + d.k + '" value="sheet" />' +
+              '<span class="giv sh">' + (d.sheet || '—') + '</span><i>الشيت</i></label>' +
+            '</div>';
+        });
+        h += '</div>';
+      });
+      h += '</div>';
+    }
+
+    var foot = '<button class="btn primary" id="giApply">✅ نفّذ المختار في الشيت</button>' +
+      '<button class="btn ghost" id="giBack">↩️ رجوع</button>';
+    openModal('📥 استيراد ' + gradeLabel(grade) + ' — مقارنة', h, foot, { wide: true });
+
+    function setAll(val) {
+      var list = document.querySelectorAll('#giList input[type=radio]');
+      Array.prototype.forEach.call(list, function (r) {
+        if (r.value === val) r.checked = true;
+      });
+    }
+    if ($('giAllXls')) $('giAllXls').onclick = function () { setAll('xls'); };
+    if ($('giAllSheet')) $('giAllSheet').onclick = function () { setAll('sheet'); };
+    $('giBack').onclick = gradesAdminModal;
+
+    function collect() {
+      var onlyNew = !!($('giOnlyNew') && $('giOnlyNew').checked);
+      var out = [];
+      diff.items.forEach(function (it, i) {
+        if (onlyNew && !it.isNew) return;
+        if (it.isNew) {
+          out.push({ name: it.row.name, phone: it.row.phone, address: it.row.address,
+            zone: it.row.zone, grade: it.row.grade || grade, father: it.row.father,
+            fatherPhone: it.row.fatherPhone, mother: it.row.mother,
+            motherPhone: it.row.motherPhone, notes: it.row.notes,
+            xlsLat: it.row.lat, xlsLng: it.row.lng });
+          return;
+        }
+        var patch = {}, any = false;
+        it.diffs.forEach(function (d) {
+          var el = document.querySelector('input[name="gif_' + i + '_' + d.k + '"]:checked');
+          if (el && el.value === 'xls') { patch[d.k] = d.xls; any = true; }
+        });
+        if (!any) return;
+        patch.id = it.rec.id;
+        patch.name = it.row.name || it.rec.name;
+        patch.grade = grade;
+        out.push(patch);
+      });
+      return out;
+    }
+
+    $('giApply').onclick = function () {
+      var rowsToSend = collect();
+      if (!rowsToSend.length) {
+        alert('مفيش حاجة مختارة للتنفيذ.');
+        return;
+      }
+      var btn = this;
+      btn.disabled = true;
+      btn.textContent = '… باحفظ في الشيت';
+      var payload = API.authParams();
+      payload.action = 'admin.gradeImportApply';
+      payload.grade = grade;
+      payload.filename = ctx.file ? ctx.file.name : '';
+      payload.rows = JSON.stringify(rowsToSend);
+      var beforeById = {};
+      (state.records || []).forEach(function (r) { beforeById[String(r.id)] = r; });
+      var planned = { add: 0, upd: 0 };
+      rowsToSend.forEach(function (r) { if (r.id) planned.upd++; else planned.add++; });
+      /* POST بيرجع opaque (no-cors) — بنأكد النتيجة بعد إعادة قراءة الشيت */
+      API.post(payload, 120000).then(function () {
+        return PEOPLE_SRC.load({ emptyOk: true }).then(function (g2) { return g2; },
+          function () { return false; });
+      }).then(function (got) {
+        if (!got) throw new Error('مش قادر أقرأ الشيت بعد الاستيراد — جرّب 🔄 تحديث');
+        buildRecords(); buildChips(); buildGradeChips(); buildStatusChips();
+        buildVisitChips(); applyFilter();
+        if (state.engine) { state.engine.render(state.shown); state.engine.fitAll(state.shown); }
+        var after = state.records || [];
+        var addedNow = after.filter(function (r) {
+          return Number(r.grade || 0) === Number(grade) && !beforeById[String(r.id)];
+        });
+        var linkedNow = linkedPreview.filter(function (l) {
+          return linkByRow.get(l.row) && linkByRow.get(l.row).from;
+        });
+        var updNow = rowsToSend.filter(function (r) {
+          if (!r.id) return false;
+          var b = beforeById[String(r.id)];
+          return b ? true : false;
+        }).length;
+        openModal('✅ تم الاستيراد', '<div class="gihint new">✅ <b>' + digit(addedNow.length) +
+          '</b> طالب جديد ظهر في الشيت · <b>' + digit(updNow) + '</b> طالب اتبعتت تحديثاته · ' +
+          '<b>' + digit(linkedNow.length) + '</b> موقع اتربط بعائلة موجودة.' +
+          '</div>' +
+          (linkedNow.length ? '<div class="gilist">' + linkedNow.map(function (l) {
+            return '<div class="gio2">🔗 <b>' + esc(l.row.name) + '</b> ← ' +
+              esc((l.from && l.from.name) || 'عائلة موجودة') + ' <i>(' + esc(l.why || '') + ')</i></div>';
+          }).join('') + '</div>' : '') +
+          '<div class="uhint">لو الأرقام دي مش متوقعة، اضغط 🔄 تحديث في نافذة البيانات ' +
+          'وشوف عدد كل صف من جديد.</div>',
+          '<button class="btn primary" id="giDone">تمام</button>');
+        $('giDone').onclick = function () { closeModal(); gradesAdminModal(); };
+      }).catch(function (e) {
+        btn.disabled = false;
+        btn.textContent = '✅ نفّذ المختار في الشيت';
+        alert('⚠️ ' + e.message);
+      });
+    };
+  }
+
   function importGradeJson(text, msgEl) {
     var doc;
     try { doc = JSON.parse(text); }
@@ -5257,6 +5922,7 @@
       };
     }
     if ($('btnUsersAdmin')) $('btnUsersAdmin').onclick = usersAdminModal;
+    if ($('btnGradesAdmin')) $('btnGradesAdmin').onclick = gradesAdminModal;
     if ($('btnDataAdmin2')) $('btnDataAdmin2').onclick = function () { closeModal(); dataAdminModal(); };
     $('mSave').onclick = function () {
       var p = document.querySelector('input[name="prov"]:checked');
@@ -8754,6 +9420,7 @@
     $('btnSettings').onclick = settingsModal;
     if ($('btnDataAdmin')) $('btnDataAdmin').onclick = dataAdminModal;
     if ($('btnUsersAdmin')) { $('btnUsersAdmin').onclick = usersAdminModal; }
+    if ($('btnGradesAdmin')) { $('btnGradesAdmin').onclick = gradesAdminModal; }
     if ($('btnGeocode')) $('btnGeocode').onclick = function () { GEOCODE.run(); };
     if ($('btnFold')) {
       $('btnFold').onclick = function () {
@@ -9376,6 +10043,8 @@
       realCoord: realCoord, pickLocation: pickLocation,
       isLockedGrade: isLockedGrade, gradeLabel: gradeLabel, openListOnMobile: openListOnMobile,
       gradeJsonFor: gradeJsonFor, importGradeJson: importGradeJson,
+      GRADE_IMPORT: GRADE_IMPORT, XLSX_MIN: XLSX_MIN, gradesAdminModal: gradesAdminModal,
+      gradeCompareWindow: gradeCompareWindow, startGradeImport: startGradeImport,
       pickLocation: pickLocation,
       RECT: RECT, selectInBounds: selectInBounds, toggleRectMode: toggleRectMode,
       togglePanel: togglePanel, syncFilterButtons: syncFilterButtons, PANELS: PANELS,
@@ -10062,6 +10731,53 @@
           t('grade import applies a verified location', after && after.reviewed === true &&
             Math.abs(after.lat - 30.1234) < 1e-9, after ? after.lat : 'missing');
         }
+
+        /* ---------------- استيراد صف: قراءة الملف + المقارنة + الربط ---------------- */
+        (function () {
+          var GI = S.GRADE_IMPORT;
+          var matrix = [
+            ['Name', 'Mobile', 'Address', 'Area', 'Father Name', 'Father Mobile', 'Notes'],
+            ['#سلفانو مينا ماهر', '201201815625', '3 ش محمود الطيب', 'منطقة الكنيسة', 'مينا ماهر', '01001234567', ''],
+            ['طفل جديد', '01234567890', '5 ش التست', 'خلف قسم المطرية', 'مينا ماهر', '', 'ملاحظة']
+          ];
+          var rows = GI.rowsFrom(matrix, 2);
+          t('grade file rows are read with the right count', rows.length === 2, rows.length);
+          t('grade file name is cleaned from the leading #', rows[0].name === 'سلفانو مينا ماهر', rows[0].name);
+          t('grade file phone is normalised to 01…', rows[0].phone === '01201815625', rows[0].phone);
+          t('grade file address joins both address columns',
+            rows[0].address.indexOf('3 ش محمود الطيب') === 0 &&
+            rows[0].address.indexOf('منطقة الكنيسة') > 0, rows[0].address);
+
+          var recs = [
+            { id: 11, name: 'سلفانو مينا ماهر', phone: '01201815625',
+              address: '3 ش محمود الطيب', zone: 'منطقة الكنيسة', grade: 2,
+              father: 'مينا ماهر', fatherPhone: '01001234567', mother: '', motherPhone: '', notes: '',
+              lat: 30.12, lng: 31.31, reviewed: true },
+            { id: 12, name: 'اب حدا تاني', phone: '01000000000', grade: 3,
+              address: 'ش تاني', zone: 'موقف 43', father: 'كامي ماهر', lat: 30.2, lng: 31.4, reviewed: true }
+          ];
+          var d = GI.diff(rows, recs, 2);
+          t('grade compare counts new and same', d.added === 1 && d.same === 1 && d.changed === 0,
+            'new=' + d.added + ' same=' + d.same + ' chg=' + d.changed);
+          t('grade compare finds a changed phone',
+            (function () {
+              var r2 = [{ id: 11, name: 'سلفانو مينا ماهر', phone: '01111111111',
+                address: '3 ش محمود الطيب', zone: 'منطقة الكنيسة', grade: 2,
+                father: 'مينا ماهر', fatherPhone: '01001234567', mother: '', motherPhone: '', notes: '' }];
+              var dd = GI.diff(rows.slice(0, 1), r2, 2);
+              return dd.changed === 1 && dd.items[0].diffs.length === 1 &&
+                dd.items[0].diffs[0].k === 'phone';
+            })());
+          var lp = GI.linkPreview([rows[1]], recs);
+          t('new student is linked to a family location', !!lp[0].from && lp[0].from.id === 11,
+            lp[0] && lp[0].from ? lp[0].from.id : 'none');
+          t('link reason names the father match', lp[0].why.indexOf('اسم الأب') >= 0, lp[0].why);
+          t('arabic headers map like english ones', (function () {
+            var m = ['الاسم', 'الموبايل', 'العنوان', 'المنطقة', 'اسم الأب'];
+            var cm = GI.colMap(m);
+            return cm.name === 0 && cm.phone === 1 && cm.address === 2 && cm.zone === 3 && cm.father === 4;
+          })());
+        })();
 
         /* ---------------- سجل الزيارات + فلتر المدة ---------------- */
         var vr = S.state.records[0];
