@@ -166,6 +166,7 @@
     records: [],
     shown: [],
     filterZone: null,
+    showAlts: true,           /* دبابيس العناوين البديلة على الخريطة */
     status: '',
     query: '',
     sort: 'no',
@@ -218,6 +219,7 @@
     state.reviewer = c.reviewer || '';
     state.sort = c.sort || 'no';
     if (c.cluster != null) state.cluster = !!c.cluster;
+    if (c.showAlts != null) state.showAlts = !!c.showAlts;
     state.filterGrade = c.grade == null || c.grade === '' ? null : Number(c.grade);
     /* حساب صف معيّن: بياناته بس، بدون فلتر صفوف */
     if (state.auth && state.auth.grade > 0) {
@@ -232,7 +234,8 @@
   }
   function saveCfg() {
     saveJSON(LS_CFG, { provider: state.provider, key: state.googleKey, reviewer: state.reviewer,
-                       sort: state.sort, grade: state.filterGrade, cluster: !!state.cluster });
+                       sort: state.sort, grade: state.filterGrade, cluster: !!state.cluster,
+                       showAlts: state.showAlts !== false });
   }
 
   /* ------------------------------------------------------------------ */
@@ -240,7 +243,7 @@
   /*      كل تعديل (إحداثيات / اعتماد / ملاحظة) بيتسجل هنا، وبيتحفظ في     */
   /*      المتصفح دايمًا + في الملف locations.json لما التطبيق يعمل على    */
   /*      السيرفر المحلي (node serve.js).                                  */
-  window.LOCORG_BUILD = '2026-12-17.1';
+  window.LOCORG_BUILD = '2026-12-17.2';
 
   /* ------------------------------------------------------------------ */
   function nowISO() { return new Date().toISOString(); }
@@ -1370,8 +1373,13 @@
       (r.inheritedFrom ? ': ' + esc(r.inheritedFrom) : '') + '</div>';
     h += '<div class="a">' + esc(r.address) + '</div>';
     if (r.alt && (r.alt.address || r.alt.label)) {
-      h += '<div class="a" style="color:#8a5a00">🏠 ' + esc(r.alt.label || 'عنوان بديل') +
-        ': ' + esc(r.alt.address || '') + '</div>';
+      h += '<div class="a" style="color:#8a5a00">🧓 ' + esc(r.alt.label || 'عنوان بديل') +
+        ': ' + esc(r.alt.address || '') +
+        (r.altPoint ? '' : ' <i style="font-size:10px">(بدون إحداثيات)</i>') + '</div>';
+      if (r.altPoint || altPointOf(r)) {
+        h += '<div style="margin:4px 0 0"><button class="sbtn" data-act="altgo" data-id="' + r.id +
+          '">🧓 شوف العنوان البديل على الخريطة</button></div>';
+      }
     }
     if (tel) h += '<div class="p"><a href="' + tel + '" style="color:#2c5aa0;text-decoration:none">' + esc(r.phone) + '</a></div>';
     else if (r.phone) h += '<div class="p">' + esc(r.phone) + '</div>';
@@ -1400,6 +1408,17 @@
     group: function (records, zoom, latRef) {
       if (!state.cluster) {                 /* كل طالب له دبوسه على الخريطة */
         return records.map(function (r) { return { items: [r], lat: r.lat, lng: r.lng }; });
+      }
+      /* الطالب اللي عنده عنوان بديل بيتعرض دبوسه لوحده (مش في تجميعة)
+         عشان الرقم يبان جانب المعيّن البنّي للعنوان البديل */
+      var soloAlts = [];
+      if (state.showAlts !== false) {
+        records = records.filter(function (r) {
+          if (r.altPoint) { soloAlts.push(r); return false; }
+          return true;
+        });
+      } else {
+        soloAlts = [];
       }
       var cell = this.cell(zoom, latRef);
       var latStep = cell / M_PER_DEG;
@@ -1435,6 +1454,7 @@
         }
         if (!merged) break;
       }
+      soloAlts.forEach(function (r) { list.push({ items: [r], lat: r.lat, lng: r.lng }); });
       list.forEach(function (g) {
         g.color = g.items[0].color;
         g.label = String(g.items.length > 1 ? g.items.length : g.items[0].no);
@@ -1512,17 +1532,25 @@
         m.on('click', function () { state.activeId = r.id; highlightCard(); });
         self.markers[r.id] = m;
       });
-      /* دبابيس العناوين البديلة: شكل/لون مختلف (معيّن بنّي) + نفس رقم الطالب */
+      /* دبابيس العناوين البديلة: معيّن بنّي بنفس رقم الطالب + خط متقطّع للعنوان الأصلي */
       this.altMarkers = {};
+      var altCount = 0;
       records.forEach(function (r) {
         var ap = r.altPoint;
         if (!ap) return;
+        if (state.showAlts === false) return;
+        altCount++;
+        L.polyline([[r.lat, r.lng], [ap.lat, ap.lng]], {
+          color: '#7a4f00', weight: 2.4, opacity: 0.85, dashArray: '7 6',
+          lineCap: 'round', interactive: false
+        }).addTo(self.layer);
         var aicon = L.divIcon({
-          className: 'pinwrap', iconSize: [26, 26], iconAnchor: [13, 13], popupAnchor: [0, -12],
-          html: '<div class="pinAlt"><span>' + r.no + '</span></div>'
+          className: 'pinwrap pinAltIcon', iconSize: [26, 26], iconAnchor: [13, 13], popupAnchor: [0, -12],
+          html: '<div class="pinAltWrap"><div class="pinAlt"><span>' + r.no + '</span></div>' +
+            '<div class="pinAltTag">🧓</div></div>'
         });
         var am = L.marker([ap.lat, ap.lng], {
-          icon: aicon, zIndexOffset: 300, riseOnHover: true,
+          icon: aicon, zIndexOffset: 900, riseOnHover: true,
           title: 'عنوان بديل ' + r.no + ' — ' + (r.alt.label || '') + ' · ' + r.name
         });
         am.addTo(self.layer);
@@ -1530,6 +1558,7 @@
         am.on('click', function () { state.activeId = r.id; highlightCard(); });
         self.altMarkers[r.id] = am;
       });
+      state.altPinsOnMap = altCount;
     },
     fitItems: function (items) {
       var b = L.latLngBounds(items.map(function (r) { return [r.lat, r.lng]; }));
@@ -1818,9 +1847,19 @@
         if (self.altMarkers[k]) self.altMarkers[k].setMap(null);
       });
       this.altMarkers = {};
+      if (!this.altLines) this.altLines = [];
+      this.altLines.forEach(function (l) { l.setMap(null); });
+      this.altLines = [];
       records.forEach(function (r) {
         var ap = r.altPoint;
-        if (!ap) return;
+        if (!ap || state.showAlts === false) return;
+        self.altLines.push(new google.maps.Polyline({
+          path: [{ lat: r.lat, lng: r.lng }, { lat: ap.lat, lng: ap.lng }],
+          map: self.map, strokeColor: '#7a4f00', strokeOpacity: 0.85, strokeWeight: 2.4,
+          icons: [{ icon: { path: 'M 0,-1 0,1', strokeOpacity: 0.6, scale: 3 },
+            offset: '0', repeat: '14px' }],
+          clickable: false, zIndex: 300
+        }));
         var m = new google.maps.Marker({
           position: { lat: ap.lat, lng: ap.lng }, map: self.map,
           title: 'عنوان بديل ' + r.no + ' — ' + (r.alt.label || ''),
@@ -2026,8 +2065,30 @@
     d.setAttribute('data-tip', 'الدائرة الكاملة بحلقة خضراء = موقع معتمد أو مراجَع، ' +
       'والدائرة المتقطّعة = موقع لسه محتاج مراجعة');
     d.innerHTML = '<span><i class="ok"></i><b>معتمد ✓</b></span>' +
-      '<span><i class="raw"></i>تقديري ؟</span>';
+      '<span><i class="raw"></i>تقديري ؟</span>' +
+      '<span id="altPinToggle" class="altlg" role="button" tabindex="0" ' +
+        'data-tip="اضغط لإظهار/إخفاء دبابيس العناوين البديلة (◆ المعيّن البنّي) — ' +
+        'كل معيّن ليه نفس رقم الطالب الدائري">' +
+        '<i class="alt" id="altPinDot"></i><b>عنوان بديل ◆</b></span>';
     host.appendChild(d);
+    var tg = document.getElementById('altPinToggle');
+    if (tg) {
+      var paint = function () {
+        var on = state.showAlts !== false;
+        tg.classList.toggle('off', !on);
+        var dot = document.getElementById('altPinDot');
+        if (dot) dot.style.opacity = on ? '1' : '.35';
+      };
+      paint();
+      tg.onclick = function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        state.showAlts = !(state.showAlts !== false);
+        saveCfg();
+        paint();
+        if (state.engine) state.engine.render(state.shown);
+      };
+    }
   }
 
   function startEngine() {
@@ -9753,6 +9814,10 @@
       altAddrModal(id);
     } else if (act === 'visits') {
       visitsModal(id);
+    } else if (act === 'altgo') {
+      if (L_ENG.map) L_ENG.map.closePopup();
+      if (G_ENG.info) G_ENG.info.close();
+      focusAltById(id);
     } else if (act === 'main') {
       /* من نافذة العنوان البديل: ارجع للأساسي على الخريطة */
       if (L_ENG.map) L_ENG.map.closePopup();
@@ -10024,7 +10089,7 @@
       addStudentModal: addStudentModal, altAddrModal: altAddrModal,
       VPICK: VPICK, VISITORS: VISITORS, visitorPicker: visitorPicker, normVisitors: normVisitors,
       effPoint: effPoint, parseAddrMap: parseAddrMap, altPointOf: altPointOf,
-      focusAltById: focusAltById, altPopupHTML: altPopupHTML,
+      focusAltById: focusAltById, altPopupHTML: altPopupHTML, ensureMapLegend: ensureMapLegend,
       splitAtStops: splitAtStops, paintWalkLegs: paintWalkLegs, bigRouteModal: bigRouteModal,
       syncZonesToSheet: syncZonesToSheet,
       journeyHistoryModal: function () { journeyHistoryModal(); },
@@ -11154,6 +11219,15 @@
           S.buildRecords(); S.applyFilter();
         })();
         /* نقطة العنوان البديل + دبوس مختلف */
+        t('records with an alternative address keep both points for the map', (function () {
+          var r = { lat: 30.1, lng: 31.3, alt: { label: 'بيت الجد', lat: 30.2, lng: 31.4 } };
+          var p = S.altPointOf(r);
+          return p && p.lat === 30.2 && S.altPopupHTML && typeof S.altPopupHTML === 'function';
+        })());
+        t('alternative pins can be toggled from the map legend', (function () {
+          S.ensureMapLegend && S.ensureMapLegend();
+          return !!document.getElementById('altPinToggle');
+        })());
         t('alt point is derived only when it has real coordinates', (function () {
           var r = { lat: 30.1, lng: 31.3, alt: { lat: 30.2, lng: 31.4 } };
           var p = S.altPointOf(r);

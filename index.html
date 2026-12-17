@@ -157,13 +157,23 @@
   .card .altmatch{margin-top:5px; font-size:11px; background:#fff4dd; border:1px solid #f0c887;
     border-radius:8px; padding:3px 7px; color:#8a5a00}
   .chip .n2{background:#8a5a00; color:#fff; border-radius:999px; padding:0 5px; font-size:10px; margin-inline-start:4px}
-  /* دبوس العنوان البديل: معيّن بنّي صغير على الخريطة */
-  .pinAlt{width:24px; height:24px; transform:rotate(45deg); border-radius:6px; background:#8a5a00;
-    border:2px solid #fff; box-shadow:0 1px 4px rgba(0,0,0,.45);
-    display:flex; align-items:center; justify-content:center; margin:1px}
+  /* دبوس العنوان البديل: معيّن بنّي بنفس رقم الطالب + شارة 🧓 صغيرة */
+  .pinAltWrap{position:relative; width:24px; height:24px}
+  .pinAlt{width:24px; height:24px; transform:rotate(45deg); border-radius:5px; background:#8a5a00;
+    border:2px solid #fff; box-shadow:0 0 0 2px rgba(138,90,0,.35), 0 2px 5px rgba(0,0,0,.45);
+    display:flex; align-items:center; justify-content:center}
   .pinAlt span{transform:rotate(-45deg); color:#fff; font-size:11px; font-weight:800; line-height:1}
-  .pinwrap .pinAlt::after{content:'F9D3'; position:absolute; transform:rotate(-45deg);
-    top:-13px; left:-13px; font-size:9px; filter:drop-shadow(0 1px 1px rgba(0,0,0,.4))}
+  .pinAltTag{position:absolute; top:-8px; left:-8px; width:15px; height:15px; border-radius:999px;
+    background:#fff8e8; border:1px solid #d8a94a; font-size:9px; line-height:13px; text-align:center;
+    box-shadow:0 1px 2px rgba(0,0,0,.25); pointer-events:none}
+  /* مفتاح الخريطة: عنصر العنوان البديل (قابل للضغط للإظهار/الإخفاء) */
+  .maplegend .altlg{cursor:pointer; display:inline-flex; align-items:center; gap:4px;
+    padding:1px 4px; border-radius:6px}
+  .maplegend .altlg:hover{background:#fff8e8}
+  .maplegend .altlg.off{opacity:.55; text-decoration:line-through}
+  .maplegend i.alt{width:11px; height:11px; border-radius:2px; background:#8a5a00;
+    transform:rotate(45deg); border:1.5px solid #fff; box-shadow:0 0 0 1px #d8a94a;
+    vertical-align:0; margin-inline-end:3px}
   .t2row .padr{flex:0 0 auto; font-size:12px; padding:1px 6px; border-radius:999px; cursor:pointer;
     background:#fff8e8; border:1px solid #e8c98a; color:#8a5a00; font-weight:700}
   .t2row .padr.on{background:#8a5a00; color:#fff; border-color:#8a5a00}
@@ -1316,10 +1326,10 @@
 </div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script src="config.js?v=76"></script>
-<script src="data.js?v=76"></script>
-<script src="auth.js?v=76"></script>
-<script src="app.js?v=76"></script>
+<script src="config.js?v=77"></script>
+<script src="data.js?v=77"></script>
+<script src="auth.js?v=77"></script>
+<script src="app.js?v=77"></script>
 <script>
 /* لو صفحة HTML قديمة محفوظة في الكاش: نعيد التحميل مرة واحدة بعنوان جديد */
 setTimeout(function () {
