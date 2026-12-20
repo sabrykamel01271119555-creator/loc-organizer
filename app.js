@@ -243,7 +243,7 @@
   /*      كل تعديل (إحداثيات / اعتماد / ملاحظة) بيتسجل هنا، وبيتحفظ في     */
   /*      المتصفح دايمًا + في الملف locations.json لما التطبيق يعمل على    */
   /*      السيرفر المحلي (node serve.js).                                  */
-  window.LOCORG_BUILD = '2026-12-17.3';
+  window.LOCORG_BUILD = '2026-12-17.4';
 
   /* ------------------------------------------------------------------ */
   function nowISO() { return new Date().toISOString(); }
@@ -1671,7 +1671,7 @@
           { color: '#12805c', weight: 5, opacity: 0.92 }).addTo(layer);
       } else if (path.length > 1) {
         L.polyline(path.map(function (p) { return [p.lat, p.lng]; }),
-          { color: '#9aa9c2', weight: 3, opacity: 0.5, dashArray: '5 8' }).addTo(layer);
+          { color: '#8ab4f8', weight: 5, opacity: 0.9, dashArray: '0.6 12', lineCap: 'round' }).addTo(layer);
       }
       v.points.forEach(function (p, i) {
         var cur = i === v.cur;
@@ -5125,7 +5125,7 @@
         if (!bl) return;
         bl.clearLayers();
         if (legs && legs.length) paintWalkLegs(bl, legs);
-        else L.polyline(line, { color: '#8fa3c2', weight: 3, opacity: .55, dashArray: '5 8' }).addTo(bl);
+        else paintDirectWalk(bl, pts);
         pts.forEach(function (p, i) {
           var html = i === 0 ? '<div class="pinC" title="الكنيسة">⛪</div>'
                              : '<div class="pinN">' + digit(i) + '</div>';
@@ -5199,7 +5199,7 @@
       '<div class="livehead">' +
         '<div class="livename">🧭 ' + esc(liveLabel) + ' · ' + esc(fmtDMY(j.date)) + '</div>' +
         '<div class="livesub">' + (j.servants ? ('🧑‍🏫 ' + esc(j.servants) + ' · ') : '') +
-          '<span id="liveProg"></span></div>' +
+          '<span id="liveProg"></span><span id="liveRouteState" class="lvrs"></span></div>' +
       '</div>' +
       '<div class="livenext" id="liveNext"></div>' +
       '<div class="lmap" id="liveMap"></div>' +
@@ -5288,12 +5288,13 @@
 
       if (haveRoute) {
         var lvLegs = splitAtStops(lvRoute.points, pts.slice(1));
-        if (lvLegs.length) paintWalkLegs(layerG, lvLegs, { dim: '#9aa9c2' });
+        setRouteState(true);
+        if (lvLegs.length) paintWalkLegs(layerG, lvLegs);
         else L.polyline(pts.map(function (x) { return [x.lat, x.lng]; }),
-          { color: '#9aa9c2', weight: 3, opacity: .55, dashArray: '5 8' }).addTo(layerG);
+          { color: '#8ab4f8', weight: 5, opacity: 0.9, dashArray: '0.6 12', lineCap: 'round' }).addTo(layerG);
       } else if (pts.length > 1) {
         L.polyline(pts.map(function (x) { return [x.lat, x.lng]; }),
-          { color: '#9aa9c2', weight: 3, opacity: .55, dashArray: '5 8' }).addTo(layerG);
+          { color: '#8ab4f8', weight: 5, opacity: 0.9, dashArray: '0.6 12', lineCap: 'round' }).addTo(layerG);
         if (!lvBusy) {
           lvBusy = true;
           var stops = pts.slice(1).map(function (x) {
@@ -5301,10 +5302,10 @@
           });
           ROUTE.walking(from, stops).then(function (res) {
             lvBusy = false;
-            if (!res || !res.points || res.points.length < 2) return;
+            if (!res || !res.points || res.points.length < 2) { setRouteState(false); return; }
             lvRoute = res; lvSig = lvKey;
             draw();
-          }).catch(function () { lvBusy = false; });
+          }).catch(function () { lvBusy = false; setRouteState(false); });
         }
       }
       pts.forEach(function (x, i) {
@@ -5355,6 +5356,14 @@
       }).join('');
       $('liveList').innerHTML = list;
       $('lvOk').disabled = !nx;
+    }
+
+    /* حالة المسار: دُبّات زرقا حقيقية من مسار المشي، ولا خط مباشر */
+    function setRouteState(real) {
+      var el = $('liveRouteState');
+      if (!el) return;
+      el.className = 'lvrs' + (real ? ' ok' : ' no');
+      el.textContent = real ? ' · 🚶 مسار مشي حقيقي' : ' · ➖ خط مباشر (مسار المشي مش متاح)';
     }
 
     $('lvOk').onclick = function () {
@@ -7802,24 +7811,51 @@
 
   /* يرسم المسار بأسلوب خرائط Google للمشي:
      الوصلة الأولى (من الكنيسة لأول زيارة) خط منقّط بارز، والباقي باهت. */
+  /* مسار مشي بشكل خرائط Google: **كل** الخط دُبّات زرقا
+     — الوصلة الجاية أزرق غامق وبارز، وباقي المسار أزرق فاتح. */
   function paintWalkLegs(layer, legs, opts) {
     if (!layer || !legs || !legs.length) return;
     opts = opts || {};
-    var hot = opts.hot || '#1a73e8', dim = opts.dim || '#aab6c9';
-    /* الباقي الأول (باهت ورقيق) عشان الوصلة النشِطة تبان فوقه */
+    var hot = opts.hot || '#1a73e8';       /* زي أزرق جوجل */
+    var rest = opts.rest || '#8ab4f8';     /* باقي المشوار: أزرق فاتح */
+    var casing = opts.casing === false ? 0 : (opts.casing || 10);
+    var parts = [];
     legs.forEach(function (leg, i) {
-      if (i === 0 || !leg || leg.length < 2) return;
-      L.polyline(leg.map(function (p) { return [p.lat, p.lng]; }),
-        { color: dim, weight: 3, opacity: 0.45 }).addTo(layer);
+      if (!leg || leg.length < 2) return;
+      parts.push({ hot: i === 0, pts: leg.map(function (p) { return [p.lat, p.lng]; }) });
     });
-    /* الوصلة النشِطة: خط مشي منقّط بارز زي خرائط Google */
-    var first = legs[0];
-    if (first && first.length >= 2) {
-      var ll = first.map(function (p) { return [p.lat, p.lng]; });
-      L.polyline(ll, { color: '#ffffff', weight: 9, opacity: 0.95 }).addTo(layer);
-      L.polyline(ll, { color: hot, weight: 6, opacity: 1, dashArray: '1 11', lineCap: 'round' })
-        .addTo(layer);
+    if (!parts.length) return;
+    /* ١) كيس أبيض تحت الخط (زي جوجل) عشان الدُبّات تبان على أي خريطة */
+    if (casing) {
+      parts.forEach(function (p) {
+        L.polyline(p.pts, { color: '#ffffff', weight: casing, opacity: 0.92, lineCap: 'round' })
+          .addTo(layer);
+      });
     }
+    /* ٢) الدُبّات: الوصلة الجاية غامق وتخينة، والباقي فاتح */
+    parts.forEach(function (p) {
+      L.polyline(p.pts, {
+        color: p.hot ? hot : rest,
+        weight: p.hot ? 6.5 : 5.5,
+        opacity: p.hot ? 1 : 0.9,
+        dashArray: p.hot ? '0.6 10' : '0.6 12',
+        lineCap: 'round'
+      }).addTo(layer);
+    });
+  }
+
+  /* مسار مشي مباشر (لما مسار المشي الحقيقي مش متاح): نفس شكل الدُبّات الزرقا
+     عشان الخريطة تفضل مألوفة — مع ملاحظة إنه خط مباشر */
+  function paintDirectWalk(layer, pts, opts) {
+    if (!layer || !pts || pts.length < 2) return;
+    opts = opts || {};
+    var ll = pts.map(function (p) { return [p.lat, p.lng]; });
+    L.polyline(ll, { color: '#ffffff', weight: opts.casing || 10, opacity: 0.92, lineCap: 'round' })
+      .addTo(layer);
+    L.polyline(ll, {
+      color: opts.color || '#8ab4f8', weight: 5.5, opacity: 0.95,
+      dashArray: '0.6 12', lineCap: 'round'
+    }).addTo(layer);
   }
 
   function haversine(a, b) {
@@ -8755,10 +8791,10 @@
       if (walked) {
         var legs = splitAtStops(pvRoute.points, pts.slice(1));
         if (legs.length) paintWalkLegs(miniLayer, legs);
-        else L.polyline(line, { color: '#8fa3c2', weight: 3, opacity: .55, dashArray: '5 8' }).addTo(miniLayer);
+        else paintDirectWalk(miniLayer, pts);
       } else if (line.length > 1) {
         /* مؤقتًا خط مباشر باهت لحد ما مسار المشي يوصل */
-        L.polyline(line, { color: '#8fa3c2', weight: 3, opacity: 0.55, dashArray: '5 8' }).addTo(miniLayer);
+        paintDirectWalk(miniLayer, pts);
       }
       pts.forEach(function (p, i) {
         var html;
@@ -10116,6 +10152,7 @@
       focusAltById: focusAltById, altPopupHTML: altPopupHTML, ensureMapLegend: ensureMapLegend,
       altDiamondIcon: altDiamondIcon,
       splitAtStops: splitAtStops, paintWalkLegs: paintWalkLegs, bigRouteModal: bigRouteModal,
+      tourLiveModal: tourLiveModal, tourModal: tourModal, paintDirectWalk: paintDirectWalk,
       syncZonesToSheet: syncZonesToSheet,
       journeyHistoryModal: function () { journeyHistoryModal(); },
       historyJourneyModal: function (n) { historyJourneyModal(n); },
@@ -11248,6 +11285,26 @@
           var r = { lat: 30.1, lng: 31.3, alt: { label: 'بيت الجد', lat: 30.2, lng: 31.4 } };
           var p = S.altPointOf(r);
           return p && p.lat === 30.2 && S.altPopupHTML && typeof S.altPopupHTML === 'function';
+        })());
+        t('walking legs paint Google-style blue dots on every leg', (function () {
+          var g = window.L.layerGroup();
+          S.paintWalkLegs(g, [
+            [{ lat: 30.10, lng: 31.30 }, { lat: 30.11, lng: 31.31 }],
+            [{ lat: 30.11, lng: 31.31 }, { lat: 30.12, lng: 31.32 }]
+          ]);
+          var lines = g.getLayers();
+          var dots = lines.filter(function (l) { return l.options && l.options.dashArray; });
+          var hot = dots.filter(function (l) { return l.options.color === '#1a73e8'; });
+          var rest = dots.filter(function (l) { return l.options.color === '#8ab4f8'; });
+          var caps = dots.every(function (l) { return l.options.lineCap === 'round'; });
+          return dots.length === 2 && hot.length === 1 && rest.length === 1 && caps;
+        })());
+        t('direct walking line is also blue dots (fallback)', (function () {
+          var g = window.L.layerGroup();
+          S.paintDirectWalk(g, [{ lat: 30.10, lng: 31.30 }, { lat: 30.12, lng: 31.32 }]);
+          var dots = g.getLayers().filter(function (l) { return l.options && l.options.dashArray; });
+          return dots.length === 1 && dots[0].options.color === '#8ab4f8' &&
+            dots[0].options.lineCap === 'round';
         })());
         t('alternative pin is a diamond carrying the student number', (function () {
           var u = S.altDiamondIcon ? S.altDiamondIcon(37) : '';
